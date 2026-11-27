@@ -14,6 +14,7 @@
     "@fontsource-variable/space-grotesk": "^5",
     "@supabase/supabase-js": "^2",
     "clsx": "^2",
+    "framer-motion": "^14.14.0",
     "lucide-react": "^0.577",
     "next": "^16",
     "react": "^19",
