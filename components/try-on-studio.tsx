@@ -2,14 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { Camera, ImagePlus, RotateCcw, ScanLine, ShoppingBag, Sparkles } from "lucide-react";
 import { formatCOP, mockCatalog, sizes, type Size } from "@/data/mockCatalog";
 import { clamp, fitLimits, type Fit, type ManualFitKey } from "@/lib/tryon/fit";
 import { CanvasTryOnService, validatePhoto, type TryOnComposition } from "@/lib/tryon/try-on-service";
 import { supportsGenerativeTryOn } from "@/lib/tryon/generative";
-import { useGenerativeTryOn } from "@/lib/tryon/use-generative-try-on";
+import { MAX_CLIENT_TRYON_ATTEMPTS } from "@/lib/tryon/quota";
+import { useGenerativeTryOn, useTryOnQuota } from "@/lib/tryon/use-generative-try-on";
 import { bodyFitAI, defaultFit, type BodyFitResult, type BodyFitStatus } from "@/services/bodyFitAI";
-import { availableStock, stockStatus, TRYON_LIMIT, useStore } from "@/store/useStore";
+import { availableStock, stockStatus, useStore } from "@/store/useStore";
 
 const service = new CanvasTryOnService();
 const samplePhoto = "/media/crema-modelo.webp";
@@ -23,10 +25,10 @@ const adjustments: { key: ManualFitKey; label: string; suffix: string }[] = [
 ];
 
 const fitMessages: Record<BodyFitStatus, string> = {
-  "auto-fitted": "Prenda acoplada con IA. Puedes retocar el ajuste.",
-  "partial-pose": "Se reconoció parte de la postura. Retoca el ajuste si lo necesitas.",
-  "fallback-manual": "No se pudo completar el acople con IA. Puedes ajustar la posición inicial o reintentar.",
-  "no-subject-detected": "No se detectó una persona con claridad. Ajusta la prenda a mano o elige otra foto.",
+  "auto-fitted": "Prenda ajustada",
+  "partial-pose": "Ajuste rápido aplicado",
+  "fallback-manual": "Ajuste rápido aplicado",
+  "no-subject-detected": "Ajuste rápido aplicado",
 };
 
 type FitRequest = { photo: TryOnComposition; id: string; revision: number };
@@ -45,7 +47,9 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [consentPhoto, setConsentPhoto] = useState<HTMLImageElement | null>(null);
+  const [manualRequest, setManualRequest] = useState<{ photo: HTMLImageElement; productId: string } | null>(null);
   const [localPreviewSource, setLocalPreviewSource] = useState<string | null>(null);
+  const { quota, refreshQuota } = useTryOnQuota();
   const gallery = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -59,15 +63,20 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
   const activeSize = size && selected?.product.id === size.id && (selected.stock[size.value] ?? 0) > 0 ? size.value : null;
   const active = applied?.id === product?.id && applied?.photo === photo ? applied : null;
   const activeComposition = active?.composition;
-  const remaining = TRYON_LIMIT - state.attempts;
+  const isAdmin = quota?.role === "ADMIN";
+  const remaining = quota?.role === "CLIENTE" ? quota.remaining : Infinity;
+  const atLimit = remaining === 0;
   const fitError = failure?.id === product?.id && failure?.photo === photo && failure?.revision === revision
     ? failure.message : "";
-  const fitting = Boolean(photo && product && !fitError && (active ? active.revision !== revision : remaining > 0));
+  const fitting = Boolean(photo && product && !fitError && (!active || active.revision !== revision));
   const canGenerate = Boolean(generativeAvailable && product && supportsGenerativeTryOn(product));
   const optedIn = Boolean(photo && consentPhoto === photo.photo);
+  const manuallyRequested = photo && manualRequest?.photo === photo.photo && manualRequest.productId === product?.id;
+  const shouldGenerate = canGenerate && !!quota && (optedIn || manuallyRequested);
   const generation = useGenerativeTryOn(
-    canGenerate && optedIn ? activeComposition?.photo : undefined,
-    canGenerate && optedIn && activeComposition ? product?.id : undefined,
+    shouldGenerate ? activeComposition?.photo : undefined,
+    shouldGenerate && activeComposition ? product?.id : undefined,
+    remaining, refreshQuota,
   );
   const generatedPreview = generation.source && localPreviewSource !== generation.source ? generation.source : undefined;
 
@@ -76,7 +85,6 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
     let cancelled = false;
     const previous = lastApplied.current;
     const sameComposition = previous?.photo === photo && previous.id === product.id;
-    if (!sameComposition && useStore.getState().attempts >= TRYON_LIMIT) return;
 
     const request = { photo, id: product.id, revision };
     const compositionPending = sameComposition
@@ -86,7 +94,6 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
       bodyFitAI.fit(photo.photo, product.fit, { retry: sameComposition && previous.revision !== revision }),
     ]).then(([composition, result]) => {
       if (cancelled || (!product.previewOnly && stockStatus(availableStock(useStore.getState(), product)).tone === "out")) return;
-      if (!sameComposition && !useStore.getState().consumeAttempt()) return;
       const next = { ...request, composition, result };
       lastApplied.current = next;
       setFit(result.fit);
@@ -115,6 +122,7 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
       const nextPhoto = await service.loadPhoto(objectUrl ?? samplePhoto);
       setPhoto(nextPhoto);
       setApplied(null);
+      setManualRequest(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No se pudo abrir la foto.");
     } finally {
@@ -145,11 +153,13 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
       <div className="page-heading">
         <p className="eyebrow">Probador virtual · Beta</p>
         <h1 id="tryon-heading">PÓNTELA<span>.</span></h1>
-        <p>Sube una foto y elige una prenda. MediaPipe ajusta la posición en tu dispositivo. Activa Hugging Face para ver una versión generada de las prendas de torso.</p>
+        <p>Sube una foto y elige qué te quieres probar.</p>
       </div>
       <div className="tryon-grid">
         <section className="studio-view" aria-label="Vista previa del probador">
-          <div className="studio-view-top"><span><ScanLine size={17} /> Vista previa</span><strong aria-live="polite">{remaining}/{TRYON_LIMIT} pruebas gratuitas disponibles</strong></div>
+          <div className="studio-view-top"><span><ScanLine size={17} /> Vista previa</span>
+            <strong aria-live="polite">{isAdmin ? "Modo Admin · Ilimitado" : quota ? `Pruebas disponibles: ${remaining} / ${MAX_CLIENT_TRYON_ATTEMPTS}` : "Vista rápida"}</strong>
+          </div>
           <div className="studio-canvas">
             {!photo && <div className="studio-empty"><Camera size={43} strokeWidth={1.25} /><strong>Tu foto aparece aquí</strong><span>Usa una foto nítida con la zona que quieres vestir visible.</span></div>}
             <canvas
@@ -164,7 +174,7 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
             {generatedPreview && photo && <Image src={generatedPreview} alt="Resultado generado con la prenda seleccionada" width={photo.photo.naturalWidth} height={photo.photo.naturalHeight} unoptimized />}
           </div>
           {activeComposition && <div className="studio-tip studio-preview-actions">
-            <span>{generatedPreview ? "Resultado generativo de IDM-VTON" : "Arrastra la prenda para moverla o usa los ajustes."}</span>
+            <span>{generatedPreview ? "Vista generada" : "Arrastra la prenda para ajustar la posición."}</span>
             {generation.source && <button type="button" className="button button-muted" onClick={() => setLocalPreviewSource(generatedPreview ? generation.source ?? null : null)}>
               {generatedPreview ? "Ver ajuste local" : "Ver resultado generativo"}
             </button>}
@@ -195,24 +205,37 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
             {state.ready && selected ? (
               <>
                 <label className="field"><span id="tryon-product-label">Elige una prenda</span>
-                  <select aria-labelledby="tryon-product-label" value={selected.product.id} disabled={busy || (remaining === 0 && !!active)} onChange={(event) => { setProductId(event.target.value); setSize(null); setError(""); }}>
+                  <select aria-labelledby="tryon-product-label" value={selected.product.id} disabled={busy} onChange={(event) => { setProductId(event.target.value); setSize(null); setManualRequest(null); setError(""); }}>
                     {catalog.map(({ product }) => <option key={product.id} value={product.id}>{product.name}</option>)}
                   </select>
                 </label>
                 <div className="studio-selection"><Image src={selected.product.overlay} alt="" width={61} height={56} unoptimized /><div><strong>{selected.product.collection}</strong><span>{selected.product.previewOnly ? "Foto real · Prueba virtual" : formatCOP(selected.product.price)}</span></div></div>
-                <div className="studio-generation">
+                {canGenerate && <div className="studio-generation">
                   <label>
-                    <input type="checkbox" checked={optedIn} aria-describedby="hugging-face-help" disabled={!canGenerate || !photo || busy} onChange={(event) => setConsentPhoto(event.currentTarget.checked && photo ? photo.photo : null)} />
-                    <span>Activar IA de Hugging Face</span>
+                    <input type="checkbox" role="switch" checked={optedIn} aria-describedby="tryon-photo-use" disabled={!quota || !photo || busy || (atLimit && !optedIn)} onChange={(event) => {
+                      setManualRequest(null);
+                      setConsentPhoto(event.currentTarget.checked && photo ? photo.photo : null);
+                    }} />
+                    <span>Generación automática al cambiar prenda</span>
                   </label>
-                  <p id="hugging-face-help">IDM-VTON recrea la prenda sobre tu torso y adapta su apariencia a tu postura. Marca la casilla para enviar esta foto a Hugging Face. Con la casilla marcada, el probador genera automáticamente al elegir otra prenda compatible.</p>
-                  {!generativeAvailable ? <p>Hugging Face no está configurado en este servidor.</p> : !canGenerate ? <p>MediaPipe detecta el rostro y ajusta la gorra en el dispositivo.</p> : !photo ? <p>Primero carga una foto o elige la de muestra.</p> : <p>Demostración de uso no comercial.</p>}
-                  <p role="status">{generation.pending ? "En cola o generando con IDM-VTON. El ajuste local sigue disponible." : generation.error || (generation.source ? "Resultado generativo listo." : "")}</p>
-                  {generation.error && <button type="button" className="button button-muted" onClick={generation.retry}>Reintentar generación</button>}
-                </div>
+                  <p id="tryon-photo-use">Al generar, tu foto se procesa en línea.</p>
+                  {!optedIn && !atLimit && <button type="button" className="button button-muted" disabled={!quota || !activeComposition || busy || generation.pending} onClick={() => {
+                    if (!photo) return;
+                    setManualRequest({ photo: photo.photo, productId: selected.product.id });
+                    generation.retry();
+                  }}>Generar vista</button>}
+                  <p role="status">{generation.pending ? "Preparando tu vista…" : generation.fallback ? "Ajuste rápido aplicado" : ""}</p>
+                </div>}
+                {atLimit ? <div className="notice studio-quota-limit">
+                  <p>Alcanzaste el límite de {MAX_CLIENT_TRYON_ATTEMPTS} pruebas.</p>
+                  <Link href="/#tienda" className="button button-primary">Ver catálogo</Link>
+                  <Link href="/admin/acceso-probador" className="button button-muted">Acceso Admin</Link>
+                </div> : isAdmin && <form action="/api/try-on/admin" method="post">
+                  <button type="submit" name="action" value="logout" className="button button-muted">Salir del modo Admin</button>
+                </form>}
                 <div className="fit-feedback" role="status" aria-atomic="true" data-fit-state={fitting ? "fitting" : active?.result.status}>
-                  {fitting ? "Acoplando prenda con IA…" : fitError || (
-                    active ? fitMessages[active.result.status] : remaining === 0 ? "Usaste las cinco pruebas gratuitas de esta sesión." : "Elige una foto para comenzar."
+                  {fitting ? "Ajustando prenda…" : fitError || (
+                    active ? fitMessages[active.result.status] : "Elige una foto para comenzar."
                   )}
                 </div>
                 {(active || fitError) && <button type="button" className="button button-outline full" disabled={busy || fitting} onClick={() => setRevision((value) => value + 1)}><Sparkles size={16} /> Re-acoplar con IA</button>}

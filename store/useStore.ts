@@ -4,7 +4,6 @@ import { mockCatalog, productsById, sizes, type Product, type Size, type Stock }
 import { useCrewRoom, type RoomAwards } from "./useCrewRoom";
 
 export const RESERVATION_MS = 10 * 60 * 1000;
-export const TRYON_LIMIT = 5;
 
 export type CartLine = { productId: string; size: Size; quantity: number };
 export type ShippingZone = "Pasto" | "Ciudades principales" | "Resto de Colombia";
@@ -40,7 +39,6 @@ type PaymentResult = { ok: true; receipt: Receipt } | { ok: false; message: stri
 type Store = PersistedState & {
   ready: boolean;
   drawerOpen: boolean;
-  attempts: number;
   markReady: () => void;
   setDrawer: (open: boolean) => void;
   setQuantity: (productId: string, size: Size, quantity: number) => Result;
@@ -51,20 +49,11 @@ type Store = PersistedState & {
   adjustStock: (productId: string, size: Size, delta: number) => void;
   toggleSoldOut: (productId: string) => void;
   saveQuote: (quote: Quote) => void;
-  consumeAttempt: () => boolean;
 };
 
 const inventory = Object.fromEntries(mockCatalog.map((product) => [product.id, { ...product.stock }]));
 const success = { ok: true } as const;
 const fail = (message: string) => ({ ok: false, message }) as const;
-
-function readAttempts() {
-  try {
-    return Math.max(0, Math.min(TRYON_LIMIT, Number.parseInt(sessionStorage.getItem("crema-beta-attempts") ?? "0", 10) || 0));
-  } catch {
-    return 0;
-  }
-}
 
 function sameLine(line: CartLine, productId: string, size: Size) {
   return line.productId === productId && line.size === size;
@@ -115,9 +104,8 @@ export const useStore = create<Store>()(persist((set, get) => ({
   roomAwards: {},
   ready: false,
   drawerOpen: false,
-  attempts: 0,
 
-  markReady: () => set({ ready: true, attempts: readAttempts() }),
+  markReady: () => set({ ready: true }),
   setDrawer: (drawerOpen) => set({ drawerOpen }),
 
   setQuantity: (productId, size, quantity) => {
@@ -209,13 +197,6 @@ export const useStore = create<Store>()(persist((set, get) => ({
     state.quotes.some((previous) => previous.id === quote.id) ? state : { quotes: [quote, ...state.quotes] }
   )),
 
-  consumeAttempt: () => {
-    const current = Math.max(get().attempts, readAttempts());
-    if (current >= TRYON_LIMIT) return false;
-    try { sessionStorage.setItem("crema-beta-attempts", String(current + 1)); } catch { /* Usa el estado en memoria. */ }
-    set({ attempts: current + 1 });
-    return true;
-  },
 }), {
   name: "crema-commercial-beta-v1",
   storage: createJSONStorage(() => localStorage),
