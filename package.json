@@ -12,6 +12,7 @@
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5",
     "@fontsource-variable/space-grotesk": "^5",
+    "@gradio/client": "^2.8.0",
     "@mediapipe/tasks-vision": "1.2.3",
     "@supabase/supabase-js": "^2",
     "clsx": "^2",
