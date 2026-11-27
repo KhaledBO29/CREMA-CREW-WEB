@@ -12,7 +12,7 @@ export type Avatar = {
   expression: "seria" | "sonrisa" | "guiño";
   glasses: boolean;
 };
-export type RoomSlot = "head" | "body";
+export type RoomSlot = "head" | "body" | "legs";
 export type RoomAwards = Record<string, string>;
 export type CrewNotice = {
   id: string;

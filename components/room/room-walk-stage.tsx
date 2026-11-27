@@ -21,14 +21,14 @@ export function RoomWalkStage({ room, avatar, unlocked, equipped, blocked, onOpe
     <div className="room-scene" data-room={room} tabIndex={0} role="region" aria-label="Recorrido lateral por el cuarto">
       <RoomScene room={room} />
       <div className="room-rack" aria-label="Perchero de prendas desbloqueadas">
-        {unlocked.map((product) => <button key={product.id} type="button" title={product.name} aria-label={`Equipar ${product.name}`}
+        {unlocked.slice(0, 6).map((product) => <button key={product.id} type="button" title={product.name} aria-label={`Equipar ${product.name}`}
           aria-pressed={equipped[product.roomAsset2D.slot] === product.id} onClick={() => onEquip(product)}>
           <Image src={product.roomAsset2D.src} alt="" fill sizes="(max-width: 730px) 12vw, 85px" unoptimized />
         </button>)}
         {!unlocked.length && <span>Tu perchero está vacío</span>}
       </div>
       <div className="room-walker" style={{ left: `${walk.x}%` }}>
-        <RoomAvatar avatar={avatar} body={productsById[equipped.body ?? ""]} head={productsById[equipped.head ?? ""]} />
+        <RoomAvatar avatar={avatar} body={productsById[equipped.body ?? ""]} head={productsById[equipped.head ?? ""]} legs={productsById[equipped.legs ?? ""]} />
       </div>
       <button type="button" className="room-station room-station-pc" data-near={walk.near === "pc"} onClick={() => walk.enter("pc")}>
         <Laptop size={15} aria-hidden="true" /> PC

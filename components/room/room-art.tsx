@@ -1,7 +1,7 @@
 import { memo } from "react";
 import type { Avatar, RoomStyle } from "@/store/useCrewRoom";
 import type { Product } from "@/data/mockCatalog";
-import { AvatarHeadwear, AvatarTorso } from "./avatar-clothes";
+import { AvatarHeadwear, AvatarLegwear, AvatarTorso } from "./avatar-clothes";
 
 function RoomComputer({ x, y }: { x: number; y: number }) {
   return <g transform={`translate(${x} ${y})`}>
@@ -94,12 +94,14 @@ const hairPaths: Record<Avatar["hair"], string> = {
   ondas: "M-49 66Q-62 53-52 39Q-57 23-38 22Q-38 5-17 14Q-7 0 8 11Q25-2 33 17Q54 12 54 31Q68 43 49 62l-14-8Q23 58 18 44Q7 54-3 42Q-12 56-23 46l-10 15Z",
 };
 
-export const RoomAvatar = memo(function RoomAvatar({ avatar, body, head }: { avatar: Avatar; body?: Product; head?: Product }) {
+export const RoomAvatar = memo(function RoomAvatar({ avatar, body, head, legs }: { avatar: Avatar; body?: Product; head?: Product; legs?: Product }) {
   const petite = avatar.silhouette === "girl";
   return <svg className="room-avatar" viewBox="-104 0 208 306" aria-hidden="true">
     <ellipse cy="294" rx="77" ry="11" fill="#131016" opacity=".8" />
-    <path d={petite ? "M-41 190h82l-7 78h-27L0 219l-7 49h-27z" : "M-47 187h94l-4 79H12L0 223l-12 43h-31z"} fill="#242332" stroke="#14131b" strokeWidth="3" />
-    <path d="M-36 207l7 49m66-51l-7 50" stroke="#575365" strokeWidth="2" opacity=".7" />
+    {legs ? <AvatarLegwear product={legs} petite={petite} /> : <>
+      <path d={petite ? "M-41 190h82l-7 78h-27L0 219l-7 49h-27z" : "M-47 187h94l-4 79H12L0 223l-12 43h-31z"} fill="#242332" stroke="#14131b" strokeWidth="3" />
+      <path d="M-36 207l7 49m66-51l-7 50" stroke="#575365" strokeWidth="2" opacity=".7" />
+    </>}
     <path d="M-40 260h25l12 16v11h-59v-9zm54 0h25l20 18v9H3v-10z" fill="#eae2d8" stroke="#18171d" strokeWidth="3" />
     <path d="M-61 280h54m12 0h52" stroke="#ad9f9d" strokeWidth="4" /><path d="M-41 270h19m40 0h20" stroke="#665d68" strokeWidth="2" />
     <path d="M-17 113h34v28h-34z" fill={avatar.skin} stroke="#37252b" strokeWidth="2" />

@@ -1,7 +1,9 @@
 import type { Fit } from "./fit";
 import { clearGarmentBackdrop } from "./garment-matte";
+import { drawJointedGarment } from "./limb-warp";
 
 export type TryOnComposition = { photo: HTMLImageElement; garment?: HTMLImageElement | HTMLCanvasElement };
+export type TryOnLayer = { composition: TryOnComposition; fit: Fit };
 
 export interface TryOnService {
   loadPhoto(source: string): Promise<TryOnComposition>;
@@ -56,7 +58,11 @@ export class CanvasTryOnService implements TryOnService {
     return { photo, garment: filtered };
   }
 
-  draw(canvas: HTMLCanvasElement, { photo, garment }: TryOnComposition, fit: Fit) {
+  draw(canvas: HTMLCanvasElement, composition: TryOnComposition, fit: Fit) {
+    this.drawLayers(canvas, composition.photo, [{ composition, fit }]);
+  }
+
+  drawLayers(canvas: HTMLCanvasElement, photo: HTMLImageElement, layers: readonly TryOnLayer[]) {
     const factor = Math.min(1, 1280 / Math.max(photo.naturalWidth, photo.naturalHeight));
     const width = Math.round(photo.naturalWidth * factor);
     const height = Math.round(photo.naturalHeight * factor);
@@ -66,15 +72,28 @@ export class CanvasTryOnService implements TryOnService {
     if (!brush) return;
     brush.clearRect(0, 0, width, height);
     brush.drawImage(photo, 0, 0, width, height);
-    if (!garment) return;
+    for (const { composition: { garment }, fit } of layers) {
+      if (!garment) continue;
+      this.drawGarment(brush, garment, fit, width, height);
+    }
+  }
+
+  private drawGarment(brush: CanvasRenderingContext2D, garment: HTMLImageElement | HTMLCanvasElement, fit: Fit, width: number, height: number) {
     const garmentWidth = width * fit.scale / 100;
     const aspect = garment instanceof HTMLImageElement ? garment.naturalHeight / garment.naturalWidth : garment.height / garment.width;
     const garmentHeight = garmentWidth * aspect * fit.stretch;
     brush.save();
     brush.translate(width * fit.x / 100, height * fit.y / 100);
     brush.rotate(fit.rotation * Math.PI / 180);
-    brush.transform(1, 0, fit.shear, 1, 0, 0);
+    if (!fit.limbs) brush.transform(1, 0, fit.shear, 1, 0, 0);
     brush.globalAlpha = fit.opacity / 100;
+    if (fit.limbs) {
+      brush.translate(-garmentWidth * fit.anchor.x, -garmentHeight * fit.anchor.y);
+      brush.scale(garmentWidth, garmentHeight);
+      drawJointedGarment(brush, garment, fit.limbs, fit.anchor, { width, height }, aspect);
+      brush.restore();
+      return;
+    }
     brush.shadowColor = `rgba(9, 7, 6, ${fit.shadow})`;
     brush.shadowBlur = Math.min(12, garmentWidth * .018);
     brush.shadowOffsetX = garmentWidth * fit.shear * .10;
