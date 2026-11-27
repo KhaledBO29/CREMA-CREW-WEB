@@ -6,6 +6,8 @@ import { Camera, ImagePlus, RotateCcw, ScanLine, ShoppingBag, Sparkles } from "l
 import { formatCOP, mockCatalog, sizes, type Size } from "@/data/mockCatalog";
 import { clamp, fitLimits, type Fit, type ManualFitKey } from "@/lib/tryon/fit";
 import { CanvasTryOnService, validatePhoto, type TryOnComposition } from "@/lib/tryon/try-on-service";
+import { supportsGenerativeTryOn } from "@/lib/tryon/generative";
+import { useGenerativeTryOn } from "@/lib/tryon/use-generative-try-on";
 import { bodyFitAI, defaultFit, type BodyFitResult, type BodyFitStatus } from "@/services/bodyFitAI";
 import { availableStock, stockStatus, TRYON_LIMIT, useStore } from "@/store/useStore";
 
@@ -31,7 +33,7 @@ type FitRequest = { photo: TryOnComposition; id: string; revision: number };
 type AppliedFit = FitRequest & { composition: TryOnComposition; result: BodyFitResult };
 type FitFailure = FitRequest & { message: string };
 
-export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
+export function TryOnStudio({ initialProduct, generativeAvailable }: { initialProduct?: string; generativeAvailable: boolean }) {
   const state = useStore();
   const [productId, setProductId] = useState(initialProduct);
   const [size, setSize] = useState<{ id: string; value: Size } | null>(null);
@@ -42,6 +44,8 @@ export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
   const [fit, setFit] = useState<Fit>(() => defaultFit());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [consentPhoto, setConsentPhoto] = useState<HTMLImageElement | null>(null);
+  const [localPreviewSource, setLocalPreviewSource] = useState<string | null>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -59,6 +63,13 @@ export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
   const fitError = failure?.id === product?.id && failure?.photo === photo && failure?.revision === revision
     ? failure.message : "";
   const fitting = Boolean(photo && product && !fitError && (active ? active.revision !== revision : remaining > 0));
+  const canGenerate = Boolean(generativeAvailable && product && supportsGenerativeTryOn(product));
+  const optedIn = Boolean(photo && consentPhoto === photo.photo);
+  const generation = useGenerativeTryOn(
+    canGenerate && optedIn ? activeComposition?.photo : undefined,
+    canGenerate && optedIn && activeComposition ? product?.id : undefined,
+  );
+  const generatedPreview = generation.source && localPreviewSource !== generation.source ? generation.source : undefined;
 
   useEffect(() => {
     if (!photo || !product) return;
@@ -142,15 +153,21 @@ export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
             {!photo && <div className="studio-empty"><Camera size={43} strokeWidth={1.25} /><strong>Tu foto aparece aquí</strong><span>Usa una foto nítida con la zona que quieres vestir visible.</span></div>}
             <canvas
               ref={canvas}
-              hidden={!photo}
+              hidden={!photo || Boolean(generatedPreview)}
               className={activeComposition ? "draggable" : ""}
               aria-label="Composición de la prenda sobre la foto"
               onPointerDown={startDrag}
               onPointerMove={positionGarment}
               onLostPointerCapture={() => { drag.current = null; }}
             />
+            {generatedPreview && photo && <Image src={generatedPreview} alt="Resultado generado con la prenda seleccionada" width={photo.photo.naturalWidth} height={photo.photo.naturalHeight} unoptimized />}
           </div>
-          {activeComposition && <p className="studio-tip">Arrastra la prenda para moverla o usa los ajustes.</p>}
+          {activeComposition && <div className="studio-tip studio-preview-actions">
+            <span>{generatedPreview ? "Resultado generativo de IDM-VTON" : "Arrastra la prenda para moverla o usa los ajustes."}</span>
+            {generation.source && <button type="button" className="button button-muted" onClick={() => setLocalPreviewSource(generatedPreview ? generation.source ?? null : null)}>
+              {generatedPreview ? "Ver ajuste local" : "Ver resultado generativo"}
+            </button>}
+          </div>}
         </section>
         <div className="studio-controls">
           <section className="panel studio-step">
@@ -188,12 +205,21 @@ export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
                   )}
                 </div>
                 {(active || fitError) && <button type="button" className="button button-outline full" disabled={busy || fitting} onClick={() => setRevision((value) => value + 1)}><Sparkles size={16} /> Re-acoplar con IA</button>}
+                {canGenerate && photo && <div className="studio-generation">
+                  <label>
+                    <input type="checkbox" checked={optedIn} disabled={busy} onChange={(event) => setConsentPhoto(event.currentTarget.checked ? photo.photo : null)} />
+                    <span>Probar generación con IDM-VTON</span>
+                  </label>
+                  <p>Demo no comercial. Al activar esta opción se envía esta foto a Hugging Face para generar las prendas de torso que elijas.</p>
+                  <p role="status">{generation.pending ? "En cola o generando con IDM-VTON. El ajuste local sigue disponible." : generation.error || (generation.source ? "Resultado generativo listo." : "")}</p>
+                  {generation.error && <button type="button" className="button button-muted" onClick={generation.retry}>Reintentar generación</button>}
+                </div>}
                 {active && <div className="fit-controls">
-                  <button type="button" className="button button-muted fit-reset" disabled={fitting} onClick={() => setFit(active.result.fit)}><RotateCcw size={14} /> Restablecer ajuste</button>
+                  <button type="button" className="button button-muted fit-reset" disabled={fitting} onClick={() => { setFit(active.result.fit); setLocalPreviewSource(generation.source ?? null); }}><RotateCcw size={14} /> Restablecer ajuste</button>
                   {adjustments.map(({ key, label, suffix }) => (
                     <label key={key} htmlFor={`fit-${key}`}>
                       <span>{label}<span className="fit-value" aria-hidden="true">{fit[key]}{suffix}</span></span>
-                      <input id={`fit-${key}`} type="range" min={fitLimits[key][0]} max={fitLimits[key][1]} value={fit[key]} disabled={fitting} aria-valuetext={`${fit[key]}${suffix}`} onChange={(event) => setFit({ ...fit, [key]: event.currentTarget.valueAsNumber })} />
+                      <input id={`fit-${key}`} type="range" min={fitLimits[key][0]} max={fitLimits[key][1]} value={fit[key]} disabled={fitting} aria-valuetext={`${fit[key]}${suffix}`} onChange={(event) => { setFit({ ...fit, [key]: event.currentTarget.valueAsNumber }); setLocalPreviewSource(generation.source ?? null); }} />
                     </label>
                   ))}
                 </div>}
