@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TryOnQuota } from "./quota";
 
-type RequestKey = { photo: HTMLImageElement; productId: string; revision: number };
+type RequestKey = { photo: HTMLImageElement; productIds: string[]; idsKey: string; revision: number };
 type Generation = { key: RequestKey; source?: string; fallback?: boolean };
 
 export function useTryOnQuota() {
@@ -45,11 +45,13 @@ async function preparePhoto(photo: HTMLImageElement) {
 }
 
 export function useGenerativeTryOn(
-  photo: HTMLImageElement | undefined, productId: string | undefined, remaining: number, refreshQuota: () => Promise<void>,
+  photo: HTMLImageElement | undefined, productIds: string[] | undefined, remaining: number, refreshQuota: () => Promise<void>,
 ) {
   const [generation, setGeneration] = useState<Generation | null>(null);
   const [revision, setRevision] = useState(0);
-  const key = useMemo(() => photo && productId ? { photo, productId, revision } : null, [photo, productId, revision]);
+  const idsKey = productIds?.join("|") ?? "";
+  const key = useMemo(() => photo && idsKey
+    ? { photo, productIds: idsKey.split("|"), idsKey, revision } : null, [photo, idsKey, revision]);
   const active = generation?.key === key ? generation : null;
   const remainingRef = useRef(remaining);
   useEffect(() => { remainingRef.current = remaining; }, [remaining]);
@@ -63,7 +65,7 @@ export function useGenerativeTryOn(
     async function generate(request: RequestKey) {
       const form = new FormData();
       form.set("photo", await preparePhoto(request.photo), "foto.jpg");
-      form.set("productId", request.productId);
+      request.productIds.forEach((productId) => form.append("productId", productId));
       if (controller.signal.aborted) return;
       submitted = true;
       const response = await fetch("/api/try-on", { method: "POST", body: form, signal: controller.signal });

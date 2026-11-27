@@ -9,6 +9,6 @@ export default async function TryOnPage({ searchParams }: { searchParams: Promis
   const { prenda } = await searchParams;
   return <TryOnStudio
     initialProduct={typeof prenda === "string" ? prenda : undefined}
-    generativeAvailable={Boolean(process.env.TRYON_SESSION_SECRET && process.env.HF_TOKEN?.trim().startsWith("hf_"))}
+    generativeAvailable={Boolean(process.env.TRYON_SESSION_SECRET && process.env.GEMINI_API_KEY?.trim())}
   />;
 }
