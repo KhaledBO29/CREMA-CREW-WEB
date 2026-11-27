@@ -97,3 +97,35 @@ El navegador puede leer el catálogo, sus variantes y la vista del probador. Los
 ## Ramas
 
 `main` es la rama principal. Crea cada rama `feature/*` desde `develop` e integra los cambios en `develop` con un merge. Los commits de implementación se hacen en la rama de la funcionalidad.
+
+La leyenda sigue la referencia del diagrama. Violeta para `main`, naranja para la integración y amarillo y cian para las ramas de trabajo. El gráfico del editor puede asignar sus propios colores.
+
+```mermaid
+flowchart LR
+  M["main"] --> D0["develop"]
+  D0 --> F1["feature/room-coleccion"] --> D1["develop · colección"]
+  D0 --> D1
+  D1 --> F2["feature/room-escena-avatar"] --> D2["develop · habitación"]
+  D1 --> D2
+  D2 --> F3["feature/crew-stories-alertas"] --> D3["develop · comunidad"]
+  D2 --> D3
+  classDef principal fill:#873b91,stroke:#bd7cc6,color:#fff
+  classDef integracion fill:#e14b26,stroke:#f47b58,color:#160801
+  classDef room fill:#facc15,stroke:#d69c08,color:#181006
+  classDef crew fill:#69c5d3,stroke:#3d9eab,color:#091419
+  class M principal
+  class D0,D1,D2,D3 integracion
+  class F1,F2 room
+  class F3 crew
+```
+
+## CREMA ROOM y Crew & Stories
+
+- Abre `/crema-room`, alterna entre Street Studio Boy y CREMA Loft Girl y personaliza el avatar. Selecciona una pieza del perchero para equiparla.
+- Usa el selector **Simular progreso de compras (Demo)** para ver 0, 3 o 6 piezas sin alterar tu colección.
+- Completa una compra simulada desde la tienda para desbloquear su pieza de forma persistente y recibir un aviso. Una segunda compra de la misma referencia conserva la fecha de desbloqueo original.
+- En `/crew`, abre las historias, activa el recordatorio del próximo drop y únete a la lista VIP. Las alertas de la beta aparecen en la campana de la tienda. Desde la colección también puedes seguir el stock de una prenda.
+
+La configuración y las alertas se guardan en `crema-crew-room-storage`. El checkout actual es simulado y registra los desbloqueos como parte de la compra. Las notificaciones, el drop Night Shift y la suscripción VIP son demostraciones locales.
+
+Los tipos `Avatar`, `RoomAwards` y `CrewNotice` corresponden a los datos previstos para `user_avatars`, `user_unlocked_items` y `notifications` en Supabase. En la beta, el desbloqueo se registra junto al descuento de inventario y se sincroniza con la habitación al abrir la tienda.

@@ -70,8 +70,8 @@ export function CremaRoom({ initialItem }: { initialItem?: string }) {
       <section className="room-stage panel" aria-labelledby="room-stage-title">
         <header className="room-stage-header">
           <div><h2 id="room-stage-title">{styles.find(({ id }) => id === room.room)?.name}</h2><p>Elige una pieza del perchero para vestir tu avatar.</p></div>
-          <label className="field room-demo"><span>Simular progreso de compras (Demo)</span>
-            <select value={demo} onChange={(event) => {
+          <label className="field room-demo"><span id="room-demo-label">Simular progreso de compras (Demo)</span>
+            <select aria-labelledby="room-demo-label" value={demo} onChange={(event) => {
               setDemo(event.target.value as typeof demo);
               setDemoEquipped({});
               setSelectedId(undefined);
@@ -137,6 +137,7 @@ export function CremaRoom({ initialItem }: { initialItem?: string }) {
       <div className="room-collection">
         {roomCatalog.map((product) => {
           const owned = unlocked.some(({ id }) => id === product.id);
+          const isEquipped = equipped[product.roomAsset2D.slot] === product.id;
           const available = hasStock(product);
           const watched = room.watched.includes(product.id);
           return <article key={product.id} className={`panel room-piece ${owned ? "" : "room-piece-locked"}`}>
@@ -145,7 +146,7 @@ export function CremaRoom({ initialItem }: { initialItem?: string }) {
               {owned ? <Check size={18} aria-label="Desbloqueada" /> : <LockKeyhole size={16} aria-label="Bloqueada" />}
             </div>
             <h3>{product.name}</h3>
-            {owned ? <button type="button" className="button button-primary full" onClick={() => selectItem(product)}>Equipar</button> : <>
+            {owned ? <button type="button" className={`button full ${isEquipped ? "button-muted" : "button-primary"}`} aria-pressed={isEquipped} onClick={() => selectItem(product)}>{isEquipped ? "Equipada" : "Equipar"}</button> : <>
               <Link className="button button-muted full" href={available ? productStoryLink(product.id) : product.archived ? "/#archivo" : productStoryLink(product.id)}>{available ? "Conseguir en tienda" : product.archived ? "Agotada · Archivo" : "Ver prenda agotada"}</Link>
               {available && <button type="button" className="room-watch" aria-pressed={watched} onClick={() => room.toggleWatch(product.id)}><Bell size={14} /> {watched ? "Siguiendo" : "Avisarme si queda poco"}</button>}
             </>}
