@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TryOnQuota } from "./quota";
 
 type RequestKey = { photo: HTMLImageElement; productIds: string[]; idsKey: string; revision: number };
-type Generation = { key: RequestKey; source?: string; fallback?: boolean };
+type Generation = { key: RequestKey; source?: string; fallback?: boolean; engine?: string };
 
 export function useTryOnQuota() {
   const [quota, setQuota] = useState<TryOnQuota>();
@@ -72,15 +72,15 @@ export function useGenerativeTryOn(
       if (!response.ok) throw new Error("Vista no disponible");
       const contentType = response.headers.get("content-type")?.split(";")[0];
       if (contentType === "application/json") {
-        const result = await response.json() as { fallback?: boolean };
-        if (result.fallback && !controller.signal.aborted) setGeneration({ key: request, fallback: true });
+        const result = await response.json() as { fallback?: boolean; engine?: string };
+        if (result.fallback && !controller.signal.aborted) setGeneration({ key: request, fallback: true, engine: result.engine ?? "Vista previa rápida" });
         return;
       }
       if (!contentType?.startsWith("image/")) throw new Error("Vista no disponible");
       const output = await response.blob();
       if (controller.signal.aborted) return;
       source = URL.createObjectURL(output);
-      setGeneration({ key: request, source });
+      setGeneration({ key: request, source, engine: response.headers.get("X-Crema-Tryon-Engine") ?? "IA VTON" });
     }
 
     void generate(key).catch(() => {
@@ -98,6 +98,7 @@ export function useGenerativeTryOn(
     pending: Boolean(key && !active && remaining > 0),
     source: active?.source,
     fallback: active?.fallback,
+    engine: active?.engine,
     retry: () => setRevision((value) => value + 1),
   };
 }

@@ -6,7 +6,7 @@ import { mockCatalog, type Product } from "@/data/mockCatalog";
 import { supportsGenerativeTryOn } from "@/lib/tryon/generative";
 import { clearGarmentBackdrop } from "@/lib/tryon/garment-matte";
 import { claimTryOnAttempt, getTryOnQuota, getTryOnSession } from "@/lib/tryon/quota-server";
-import { vtonService } from "@/services/vtonService";
+import { vtonService, type VtonAttempt, type VtonImage } from "@/services/vtonService";
 
 export const runtime = "nodejs";
 export const maxDuration = 150;
@@ -18,8 +18,12 @@ function errorResponse(message: string, status: number) {
   return Response.json({ message }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function fallbackResponse() {
-  return Response.json({ fallback: true }, { headers: { "Cache-Control": "no-store" } });
+function fallbackResponse(isAdmin = false, diagnostics: VtonAttempt[] = []) {
+  return Response.json({
+    fallback: true,
+    engine: "Vista previa rápida",
+    ...(isAdmin ? { diagnostics } : {}),
+  }, { headers: { "Cache-Control": "no-store" } });
 }
 
 function hasStock(product: Product) {
@@ -40,8 +44,6 @@ export async function POST(request: NextRequest) {
   if (origin && origin !== `http://${host}` && origin !== `https://${host}`) {
     return errorResponse("Solicitud de origen inválido.", 403);
   }
-  if (!process.env.HF_TOKEN?.trim()) return fallbackResponse();
-
   const session = getTryOnSession(request);
   if (!session) return fallbackResponse();
   if ((await getTryOnQuota(session)).remaining === 0) return errorResponse("Alcanzaste el límite de 5 pruebas.", 429);
@@ -60,7 +62,6 @@ export async function POST(request: NextRequest) {
   const file = form.get("photo");
   const products = selectedProducts(form);
   if (!products.length) return errorResponse("Elige hasta tres prendas disponibles.", 400);
-  if (products.length !== 1) return fallbackResponse();
   if (!(file instanceof File) || !file.size) return errorResponse("Falta la foto.", 400);
 
   let photo: Buffer;
@@ -76,25 +77,48 @@ export async function POST(request: NextRequest) {
     return errorResponse("No se pudo abrir la foto.", 400);
   }
 
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(35_000)]);
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(105_000)]);
+  const isAdmin = session.role === "ADMIN";
+  const diagnostics: VtonAttempt[] = [];
   try {
-    const product = products[0];
-    const garment = await prepareGarment(product);
-    if (signal.aborted) return fallbackResponse();
-    const output = await vtonService.tryOn({
-      person: { data: photo, mimeType: "image/jpeg" },
-      garment: { data: garment, mimeType: "image/png" },
-      product,
-      signal,
-    });
-    if (!output) return fallbackResponse();
+    const bodyProducts = products.filter((product) => ["UPPER_BODY", "OUTERWEAR", "LOWER_BODY"].includes(product.fit.category))
+      .sort((left, right) => Number(left.fit.category === "LOWER_BODY") - Number(right.fit.category === "LOWER_BODY"));
+    if (!bodyProducts.length) return fallbackResponse(isAdmin);
+
+    let current: VtonImage = { data: photo, mimeType: "image/jpeg" };
+    const engines: string[] = [];
+    for (const product of bodyProducts) {
+      if (signal.aborted) return fallbackResponse(isAdmin, diagnostics);
+      const garment = await prepareGarment(product);
+      const generated = await vtonService.tryOn({
+        person: current,
+        garment: { data: garment, mimeType: "image/png" },
+        product,
+        signal,
+      });
+      diagnostics.push(...generated.attempts);
+      if (!generated.output) {
+        console.warn(`[CREMA VTON] Cadena detenida en ${product.name}; se usará la vista rápida.`);
+        return fallbackResponse(isAdmin, diagnostics);
+      }
+      current = generated.output;
+      if (generated.engine) engines.push(generated.engine);
+    }
+
     if (!await claimTryOnAttempt(session)) return errorResponse("Alcanzaste el límite de 5 pruebas.", 429);
-    const verified = await sharp(output.data, { limitInputPixels: 20_000_000 }).rotate().toBuffer();
+    const verified = await sharp(current.data, { limitInputPixels: 20_000_000 }).rotate().toBuffer();
+    const engine = `IA VTON - ${engines.join(" -> ")}`;
     return new Response(new Uint8Array(verified), {
-      headers: { "Content-Type": output.mimeType, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+      headers: {
+        "Content-Type": current.mimeType,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "X-Crema-Tryon-Engine": engine,
+      },
     });
-  } catch {
-    return fallbackResponse();
+  } catch (cause) {
+    console.error("[CREMA VTON] Error inesperado en el router:", cause instanceof Error ? cause.message : cause);
+    return fallbackResponse(isAdmin, diagnostics);
   }
 }
 

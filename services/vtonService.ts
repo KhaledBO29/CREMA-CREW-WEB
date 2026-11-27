@@ -1,12 +1,15 @@
 import { Client, handle_file } from "@gradio/client";
 import type { Product } from "@/data/mockCatalog";
 
-type InputImage = { data: Buffer; mimeType: "image/jpeg" | "image/png" | "image/webp" };
-type VtonInput = { person: InputImage; garment: InputImage; product: Product; signal: AbortSignal };
-type VtonOutput = { data: Uint8Array; mimeType: "image/jpeg" | "image/png" | "image/webp" };
+export type VtonImage = { data: Buffer | Uint8Array; mimeType: "image/jpeg" | "image/png" | "image/webp" };
+export type VtonAttempt = { engine: string; status: "success" | "timeout" | "unavailable" | "error"; detail: string; elapsedMs: number };
+export type VtonRun = { output: VtonImage | null; engine?: string; attempts: VtonAttempt[] };
+
+type VtonInput = { person: VtonImage; garment: VtonImage; product: Product; signal: AbortSignal };
 type Category = Product["fit"]["category"];
 type Candidate = {
   id: string;
+  label: string;
   endpoint: string;
   timeout: number;
   categories: Category[];
@@ -14,50 +17,46 @@ type Candidate = {
 };
 
 const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const stageTimeout = 45_000;
+
+function editor(file: File) {
+  return { background: handle_file(file), layers: [], composite: null };
+}
 
 function idmPayload(person: File, garment: File, product: Product) {
-  return [
-    { background: handle_file(person), layers: [], composite: null },
-    handle_file(garment),
-    `${product.collection}: ${product.name}. ${product.description}`,
-    true,
-    true,
-    25,
-    42,
-  ];
+  return [editor(person), handle_file(garment), `${product.collection}: ${product.name}. ${product.description}`, true, true, 25, 42];
 }
 
 const candidates: Candidate[] = [
   {
-    id: "Nymbo/Virtual-Try-On",
-    endpoint: "/tryon",
-    timeout: 14_000,
-    categories: ["UPPER_BODY", "OUTERWEAR"],
-    payload: idmPayload,
-  },
-  {
-    id: "franciszzj/Leffa",
-    endpoint: "/leffa_predict_vt",
-    timeout: 10_000,
+    id: "levihsu/OOTDiffusion", label: "OOTDiffusion", endpoint: "/process_dc", timeout: 15_000,
     categories: ["UPPER_BODY", "OUTERWEAR", "LOWER_BODY"],
     payload: (person, garment, product) => [
-      handle_file(person),
-      handle_file(garment),
-      false,
-      25,
-      2.5,
-      42,
-      "viton_hd",
-      product.fit.category === "LOWER_BODY" ? "lower_body" : "upper_body",
-      false,
+      handle_file(person), handle_file(garment), product.fit.category === "LOWER_BODY" ? "Lower-body" : "Upper-body", 1, 20, 2, 42,
     ],
   },
   {
-    id: "yisol/IDM-VTON",
-    endpoint: "/tryon",
-    timeout: 8_000,
-    categories: ["UPPER_BODY", "OUTERWEAR"],
-    payload: idmPayload,
+    id: "franciszzj/Leffa", label: "Leffa", endpoint: "/leffa_predict_vt", timeout: 15_000,
+    categories: ["UPPER_BODY", "OUTERWEAR", "LOWER_BODY"],
+    payload: (person, garment, product) => [
+      handle_file(person), handle_file(garment), false, 30, 2.5, 42, "viton_hd",
+      product.fit.category === "LOWER_BODY" ? "lower_body" : "upper_body", false,
+    ],
+  },
+  {
+    id: "Nymbo/Virtual-Try-On", label: "Nymbo IDM-VTON", endpoint: "/tryon", timeout: 10_000,
+    categories: ["UPPER_BODY", "OUTERWEAR"], payload: idmPayload,
+  },
+  {
+    id: "yisol/IDM-VTON", label: "IDM-VTON", endpoint: "/tryon", timeout: 5_000,
+    categories: ["UPPER_BODY", "OUTERWEAR"], payload: idmPayload,
+  },
+  {
+    id: "zhengchong/CatVTON", label: "CatVTON", endpoint: "/submit_function", timeout: 3_000,
+    categories: ["UPPER_BODY", "OUTERWEAR", "LOWER_BODY"],
+    payload: (person, garment, product) => [
+      editor(person), handle_file(garment), product.fit.category === "LOWER_BODY" ? "lower" : "upper", 25, 2.5, 42, "result only",
+    ],
   },
 ];
 
@@ -76,7 +75,7 @@ function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 function resultUrl(value: unknown, depth = 0): string | undefined {
-  if (depth > 4) return undefined;
+  if (depth > 5) return undefined;
   if (typeof value === "string" && /^https:\/\//.test(value)) return value;
   if (Array.isArray(value)) {
     for (const item of value) {
@@ -87,7 +86,7 @@ function resultUrl(value: unknown, depth = 0): string | undefined {
   if (value && typeof value === "object") {
     const record = value as Record<string, unknown>;
     if (typeof record.url === "string") return record.url;
-    for (const key of ["data", "value", "path", "image"]) {
+    for (const key of ["data", "value", "path", "image", "output"]) {
       const found = resultUrl(record[key], depth + 1);
       if (found) return found;
     }
@@ -99,23 +98,32 @@ function candidateOrigin(id: string) {
   return `https://${id.toLowerCase().replace("/", "-")}.hf.space`;
 }
 
-async function download(value: unknown, candidate: Candidate, signal: AbortSignal): Promise<VtonOutput | null> {
+async function download(value: unknown, candidate: Candidate, signal: AbortSignal): Promise<VtonImage> {
   const source = resultUrl(value);
-  if (!source) return null;
+  if (!source) throw new Error("El Space no devolvió una URL de imagen.");
   const url = new URL(source, candidateOrigin(candidate.id));
-  if (url.origin !== candidateOrigin(candidate.id) || !/^\/(?:gradio_api\/)?file=/.test(url.pathname)) return null;
+  if (url.origin !== candidateOrigin(candidate.id) || !/^\/(?:gradio_api\/)?file=/.test(url.pathname)) {
+    throw new Error("El Space devolvió una ubicación de imagen no permitida.");
+  }
   const response = await fetch(url, { signal, cache: "no-store", redirect: "error" });
   const mimeType = response.headers.get("content-type")?.split(";")[0];
-  if (!response.ok || !mimeType || !imageTypes.has(mimeType)) return null;
-  const size = Number(response.headers.get("content-length") ?? 0);
-  if (size > 8 * 1024 * 1024) return null;
+  if (!response.ok || !mimeType || !imageTypes.has(mimeType)) throw new Error(`Descarga de resultado inválida (${response.status}).`);
+  const announcedSize = Number(response.headers.get("content-length") ?? 0);
+  if (announcedSize > 8 * 1024 * 1024) throw new Error("La imagen generada supera 8 MB.");
   const data = new Uint8Array(await response.arrayBuffer());
-  if (!data.length || data.length > 8 * 1024 * 1024) return null;
-  return { data, mimeType: mimeType as VtonOutput["mimeType"] };
+  if (!data.length || data.length > 8 * 1024 * 1024) throw new Error("La imagen generada está vacía o es demasiado grande.");
+  return { data, mimeType: mimeType as VtonImage["mimeType"] };
 }
 
-async function runCandidate(candidate: Candidate, input: VtonInput): Promise<VtonOutput | null> {
-  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(candidate.timeout)]);
+function errorDetail(cause: unknown, signal: AbortSignal) {
+  if (signal.aborted) return "Tiempo de espera agotado o solicitud cancelada.";
+  if (cause instanceof Error) return cause.message.slice(0, 280);
+  return String(cause).slice(0, 280);
+}
+
+async function runCandidate(candidate: Candidate, input: VtonInput, timeout: number): Promise<{ output: VtonImage | null; attempt: VtonAttempt }> {
+  const started = Date.now();
+  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(timeout)]);
   let client: Client | undefined;
   let job: ReturnType<Client["submit"]> | undefined;
   try {
@@ -126,18 +134,33 @@ async function runCandidate(candidate: Candidate, input: VtonInput): Promise<Vto
       return ready;
     }), signal);
     client = connected;
+    const api = await abortable(connected.view_api(), signal);
+    if (!api.named_endpoints[candidate.endpoint]) {
+      return { output: null, attempt: { engine: candidate.label, status: "unavailable", detail: `Endpoint ${candidate.endpoint} no disponible.`, elapsedMs: Date.now() - started } };
+    }
+
+    // File hereda de Blob: los bytes locales se suben al Space, nunca se envía una URL localhost.
     const person = new File([new Uint8Array(input.person.data)], "persona.jpg", { type: input.person.mimeType });
     const garment = new File([new Uint8Array(input.garment.data)], "prenda.png", { type: input.garment.mimeType });
     job = connected.submit(candidate.endpoint, candidate.payload(person, garment, input.product));
     for (;;) {
       const { done, value } = await abortable(job.next(), signal);
-      if (done) return null;
-      if (value.type === "status" && value.stage === "error") return null;
+      if (done) throw new Error("El Space terminó sin devolver una imagen.");
+      if (value.type === "status" && value.stage === "error") throw new Error(typeof value.message === "string" ? value.message : "El Space rechazó la generación.");
       if (value.type !== "data") continue;
-      return await download(value.data, candidate, signal);
+      const output = await download(value.data, candidate, signal);
+      return { output, attempt: { engine: candidate.label, status: "success", detail: "Imagen generada.", elapsedMs: Date.now() - started } };
     }
-  } catch {
-    return null;
+  } catch (cause) {
+    return {
+      output: null,
+      attempt: {
+        engine: candidate.label,
+        status: signal.aborted ? "timeout" : "error",
+        detail: errorDetail(cause, signal),
+        elapsedMs: Date.now() - started,
+      },
+    };
   } finally {
     if (signal.aborted && job) void job.cancel().catch(() => {});
     client?.close();
@@ -145,13 +168,24 @@ async function runCandidate(candidate: Candidate, input: VtonInput): Promise<Vto
 }
 
 export const vtonService = {
-  async tryOn(input: VtonInput): Promise<VtonOutput | null> {
+  async tryOn(input: VtonInput): Promise<VtonRun> {
+    const attempts: VtonAttempt[] = [];
     const compatible = candidates.filter((candidate) => candidate.categories.includes(input.product.fit.category));
+    const deadline = Date.now() + stageTimeout;
+    if (!hfToken()) console.warn("[CREMA VTON] HF_TOKEN ausente o inválido; se intentará acceso público a los Spaces.");
     for (const candidate of compatible) {
-      if (input.signal.aborted) return null;
-      const output = await runCandidate(candidate, input);
-      if (output) return output;
+      const remaining = deadline - Date.now();
+      if (input.signal.aborted || remaining <= 0) break;
+      const result = await runCandidate(candidate, input, Math.min(candidate.timeout, remaining));
+      attempts.push(result.attempt);
+      const summary = `${result.attempt.status} en ${result.attempt.elapsedMs} ms: ${result.attempt.detail}`;
+      if (result.output) {
+        console.info(`[CREMA VTON] ${candidate.label} respondió (${summary}).`);
+        return { output: result.output, engine: candidate.label, attempts };
+      }
+      console.warn(`[CREMA VTON] ${candidate.label} falló (${summary}).`);
     }
-    return null;
+    if (!compatible.length) console.warn(`[CREMA VTON] Sin motor corporal compatible para ${input.product.fit.category}.`);
+    return { output: null, attempts };
   },
 };

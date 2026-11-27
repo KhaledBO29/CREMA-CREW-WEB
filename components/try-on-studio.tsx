@@ -161,8 +161,9 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
         <section className="studio-view" aria-label="Vista previa del probador">
           <div className="studio-view-top"><span><ScanLine size={17} /> Vista previa</span>
             <strong aria-live="polite">{isAdmin ? "Modo Admin · Ilimitado" : quota ? `Pruebas disponibles: ${remaining} / ${MAX_CLIENT_TRYON_ATTEMPTS}` : "Vista rápida"}</strong>
+            {isAdmin && generation.engine && <small className="tryon-engine-badge" data-engine={generation.fallback ? "quick" : "vton"}>{generation.engine}</small>}
           </div>
-          <div className="studio-canvas">
+          <div className={`studio-canvas${generatedPreview ? " studio-canvas-comparison" : ""}`}>
             {!photo && <div className="studio-empty"><Camera size={43} strokeWidth={1.25} /><strong>Tu foto aparece aquí</strong><span>Usa una foto nítida con la zona que quieres vestir visible.</span></div>}
             <canvas
               ref={canvas}
@@ -173,7 +174,10 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
               onPointerMove={positionGarment}
               onLostPointerCapture={() => { drag.current = null; }}
             />
-            {generatedPreview && photo && <Image src={generatedPreview} alt="Resultado generado con la prenda seleccionada" width={photo.photo.naturalWidth} height={photo.photo.naturalHeight} unoptimized />}
+            {generatedPreview && photo && <div className="tryon-before-after" aria-label="Comparación antes y después">
+              <figure><Image src={photo.photo.src} alt="Foto antes de vestir la prenda" width={photo.photo.naturalWidth} height={photo.photo.naturalHeight} unoptimized /><figcaption>Antes</figcaption></figure>
+              <figure><Image src={generatedPreview} alt="Resultado después del Virtual Try-On" width={photo.photo.naturalWidth} height={photo.photo.naturalHeight} unoptimized /><figcaption>Después</figcaption></figure>
+            </div>}
           </div>
           {activeComposition && <div className="studio-tip studio-preview-actions">
             <span>{generatedPreview ? "Vista generada" : "Arrastra la prenda para ajustar la posición."}</span>
