@@ -1,0 +1,190 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import Image from "next/image";
+import { Camera, ImagePlus, RotateCcw, ScanLine, ShoppingBag, Sparkles } from "lucide-react";
+import { formatCOP, mockCatalog, sizes, type Size } from "@/data/mockCatalog";
+import { CanvasTryOnService, defaultFit, validatePhoto, type Fit, type TryOnComposition } from "@/lib/tryon/try-on-service";
+import { availableStock, stockStatus, TRYON_LIMIT, useStore } from "@/store/useStore";
+
+const service = new CanvasTryOnService();
+
+const adjustments: { key: keyof Fit; label: string; min: number; max: number; suffix: string }[] = [
+  { key: "scale", label: "Tamaño", min: 15, max: 160, suffix: "%" },
+  { key: "x", label: "Posición horizontal", min: 0, max: 100, suffix: "%" },
+  { key: "y", label: "Posición vertical", min: 0, max: 100, suffix: "%" },
+  { key: "rotation", label: "Rotación", min: -45, max: 45, suffix: "°" },
+  { key: "opacity", label: "Opacidad", min: 15, max: 100, suffix: "%" },
+];
+
+function clamp(value: number) {
+  return Math.round(Math.min(100, Math.max(0, value)));
+}
+
+export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
+  const state = useStore();
+  const [productId, setProductId] = useState(initialProduct);
+  const [size, setSize] = useState<Size | null>(null);
+  const [photo, setPhoto] = useState<TryOnComposition | null>(null);
+  const [applied, setApplied] = useState<{ id: string; composition: TryOnComposition } | null>(null);
+  const [fit, setFit] = useState<Fit>(() => defaultFit());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const gallery = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const drag = useRef<{ pointer: number; clientX: number; clientY: number; x: number; y: number }>(null);
+
+  const catalog = useMemo(() => mockCatalog.map((product) => ({ product, stock: availableStock(state, product) }))
+    .filter(({ stock }) => stockStatus(stock).tone !== "out"), [state]);
+  const selected = catalog.find(({ product }) => product.id === productId) ?? catalog[0];
+  const activeSize = size && selected && (selected.stock[size] ?? 0) > 0 ? size : null;
+  const activeComposition = applied && applied.id === selected?.product.id ? applied.composition : null;
+  const remaining = TRYON_LIMIT - state.attempts;
+
+  useEffect(() => {
+    const composition = activeComposition ?? photo;
+    if (composition && canvas.current) service.draw(canvas.current, composition, fit);
+  }, [activeComposition, photo, fit]);
+
+  async function selectPhoto(file?: File) {
+    setBusy(true);
+    setError("");
+    let objectUrl: string | undefined;
+    try {
+      if (file) {
+        await validatePhoto(file);
+        objectUrl = URL.createObjectURL(file);
+      }
+      const nextPhoto = await service.loadPhoto(objectUrl ?? "/media/crema-modelo.webp");
+      setPhoto(nextPhoto);
+      setApplied(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo abrir la foto.");
+    } finally {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      setBusy(false);
+    }
+  }
+
+  async function applyGarment() {
+    if (!photo || !selected) return;
+    setBusy(true);
+    setError("");
+    try {
+      const current = selected.product;
+      const composition = await service.compose(photo, current.overlay);
+      if (stockStatus(availableStock(useStore.getState(), current)).tone === "out") {
+        setError("Esta referencia se agotó. Elige otra prenda.");
+        return;
+      }
+      if (!useStore.getState().consumeAttempt()) {
+        setError("Ya usaste las cinco pruebas de esta sesión.");
+        return;
+      }
+      setFit(defaultFit(current.kind));
+      setApplied({ id: current.id, composition });
+    } catch {
+      setError("No se pudo cargar la prenda. Inténtalo de nuevo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startDrag(event: PointerEvent<HTMLCanvasElement>) {
+    if (!activeComposition) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { pointer: event.pointerId, clientX: event.clientX, clientY: event.clientY, x: fit.x, y: fit.y };
+  }
+
+  function positionGarment(event: PointerEvent<HTMLCanvasElement>) {
+    if (drag.current?.pointer !== event.pointerId) return;
+    const start = drag.current;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    setFit((current) => ({
+      ...current,
+      x: clamp(start.x + 100 * (event.clientX - start.clientX) / bounds.width),
+      y: clamp(start.y + 100 * (event.clientY - start.clientY) / bounds.height),
+    }));
+  }
+
+  return (
+    <section className="wrap page-section tryon" aria-labelledby="tryon-heading">
+      <div className="page-heading">
+        <p className="eyebrow">Probador virtual · Beta</p>
+        <h1 id="tryon-heading">PÓNTELA<span>.</span></h1>
+        <p>Sube una foto y ajusta la prenda sobre ella. La composición se hace en tu dispositivo.</p>
+      </div>
+      <div className="tryon-grid">
+        <section className="studio-view" aria-label="Vista previa del probador">
+          <div className="studio-view-top"><span><ScanLine size={17} /> Vista previa</span><strong aria-live="polite">{remaining}/{TRYON_LIMIT} pruebas gratuitas disponibles</strong></div>
+          <div className="studio-canvas">
+            {!photo && <div className="studio-empty"><Camera size={43} strokeWidth={1.25} /><strong>Tu foto aparece aquí</strong><span>Usa una foto de frente con el torso visible.</span></div>}
+            <canvas
+              ref={canvas}
+              hidden={!photo}
+              className={activeComposition ? "draggable" : ""}
+              aria-label="Composición de la prenda sobre la foto"
+              onPointerDown={startDrag}
+              onPointerMove={positionGarment}
+              onLostPointerCapture={() => { drag.current = null; }}
+            />
+          </div>
+          {activeComposition && <p className="studio-tip">Arrastra la prenda para moverla o usa los ajustes.</p>}
+        </section>
+        <div className="studio-controls">
+          <section className="panel studio-step">
+            <h2><span>01</span> Elige una foto</h2>
+            <p>JPG, PNG o WebP · hasta 10 MB</p>
+            <input ref={gallery} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="Foto desde galería" onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void selectPhoto(file);
+            }} />
+            <input ref={camera} type="file" accept="image/jpeg,image/png,image/webp" capture="user" hidden aria-label="Foto desde cámara" onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void selectPhoto(file);
+            }} />
+            <div className="studio-actions">
+              <button type="button" disabled={busy} className="button button-muted" onClick={() => gallery.current?.click()}><ImagePlus size={16} /> Galería</button>
+              <button type="button" disabled={busy} className="button button-muted" onClick={() => camera.current?.click()}><Camera size={16} /> Cámara</button>
+              <button type="button" disabled={busy} className="button button-outline" onClick={() => { void selectPhoto(); }}>Usar foto de modelo de prueba</button>
+            </div>
+          </section>
+          <section className="panel studio-step">
+            <h2><span>02</span> Prueba una prenda</h2>
+            {state.ready && selected ? (
+              <>
+                <label className="field"><span>Prenda con stock</span>
+                  <select value={selected.product.id} disabled={busy} onChange={(event) => { setProductId(event.target.value); setApplied(null); setSize(null); setError(""); }}>
+                    {catalog.map(({ product }) => <option key={product.id} value={product.id}>{product.name}</option>)}
+                  </select>
+                </label>
+                <div className="studio-selection"><Image src={selected.product.overlay} alt="" width={61} height={56} unoptimized /><div><strong>{selected.product.collection}</strong><span>{formatCOP(selected.product.price)}</span></div></div>
+                <button type="button" className="button button-primary full" disabled={busy || !photo || remaining === 0 || !!activeComposition} onClick={() => { void applyGarment(); }}><Sparkles size={16} />{activeComposition ? "Prenda aplicada" : "Aplicar prenda"}</button>
+                {remaining === 0 && !activeComposition && <p className="notice">Usaste las cinco pruebas gratuitas de esta sesión.</p>}
+                {activeComposition && <div className="fit-controls">
+                  <button type="button" className="button button-muted fit-reset" onClick={() => setFit(defaultFit(selected.product.kind))}><RotateCcw size={14} /> Restablecer ajuste</button>
+                  {adjustments.map(({ key, label, min, max, suffix }) => <label key={key}><span>{label}<output>{fit[key]}{suffix}</output></span><input type="range" min={min} max={max} value={fit[key]} onChange={(event) => setFit({ ...fit, [key]: Number(event.target.value) })} /></label>)}
+                </div>}
+              </>
+            ) : <p>{state.ready ? "No hay prendas disponibles para probar." : "Cargando inventario…"}</p>}
+          </section>
+          <section className="panel studio-step">
+            <h2><span>03</span> Escoge tu talla</h2>
+            <div className="size-picker" aria-label="Tallas disponibles">
+              {state.ready && selected && sizes.filter((value) => (selected.stock[value] ?? 0) > 0).map((value) => <button type="button" key={value} aria-pressed={value === activeSize} onClick={() => { setSize(value); setError(""); }}>{value}</button>)}
+            </div>
+            <button type="button" className="button button-primary full" disabled={!activeComposition || !activeSize} onClick={() => {
+              if (!selected || !activeSize) return;
+              const result = useStore.getState().addItem(selected.product.id, activeSize);
+              setError(result.ok ? "" : result.message);
+            }}><ShoppingBag size={16} /> Agregar al Carrito desde el Probador</button>
+          </section>
+          {error && <p role="alert" className="notice form-error">{error}</p>}
+        </div>
+      </div>
+    </section>
+  );
+}
