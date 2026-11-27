@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 440" fill="none">
+  <defs>
+    <linearGradient id="cloth" x1="98" y1="58" x2="343" y2="404" gradientUnits="userSpaceOnUse"><stop stop-color="#a69d87"/><stop offset=".49" stop-color="#5f5547"/><stop offset="1" stop-color="#a69d87"/></linearGradient>
+    <pattern id="weave" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M.5 0v4M2.5 1v2" stroke="#fff" stroke-opacity=".09" stroke-width="1"/></pattern>
+    <clipPath id="outline"><path d="M135 87 192 62Q230 82 268 62L325 87 402 143 353 220 318 204 322 391Q229 411 138 391L142 204 107 220 58 143Z" clip-rule="evenodd"/></clipPath>
+  </defs>
+  <path d="M135 87 192 62Q230 82 268 62L325 87 402 143 353 220 318 204 322 391Q229 411 138 391L142 204 107 220 58 143Z" fill="url(#cloth)" fill-rule="evenodd" stroke="#a69d87" stroke-width="2"/>
+  <g clip-path="url(#outline)">
+    <g transform="translate(154 135)" text-anchor="middle"><text x="76" y="30" fill="#402832" font-family="Georgia" font-size="28" font-weight="bold" font-style="italic">CRAZY BOYS</text><path d="M32 83 59 56 103 58 123 83 110 127 52 129Z" fill="#7c443c"/><path d="m47 94 26-24 32 10-1 32-24 14-23-13Z" fill="#c49969"/><path d="m51 91 33 8 24-10m-35 22v16" fill="none" stroke="#462d39" stroke-width="6"/><text x="76" y="155" fill="#462d39" font-family="Georgia" font-size="22" font-weight="bold" letter-spacing="3">FIGHT CLUB</text><path d="M28 169h98m-79 7h63" stroke="#62443f" stroke-width="2"/></g>
+    <path d="M146 209 140 384Q230 401 320 384L315 209M76 158l35 53m273-53-35 53M186 74q43 32 88 0" stroke="#e2d4bd" stroke-opacity=".32" stroke-width="2" stroke-dasharray="3 3"/>
+    <path d="M135 87 192 62Q230 82 268 62L325 87 402 143 353 220 318 204 322 391Q229 411 138 391L142 204 107 220 58 143Z" fill="url(#weave)" fill-rule="evenodd"/>
+  </g>
+</svg>

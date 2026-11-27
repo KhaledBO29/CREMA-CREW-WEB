@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 440" fill="none">
+  <defs>
+    <linearGradient id="cloth" x1="98" y1="58" x2="343" y2="404" gradientUnits="userSpaceOnUse"><stop stop-color="#3a3937"/><stop offset=".49" stop-color="#181817"/><stop offset="1" stop-color="#3a3937"/></linearGradient>
+    <pattern id="weave" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M.5 0v4M2.5 1v2" stroke="#fff" stroke-opacity=".09" stroke-width="1"/></pattern>
+    <clipPath id="outline"><path d="M135 87 192 62Q230 82 268 62L325 87 402 143 353 220 318 204 322 391Q229 411 138 391L142 204 107 220 58 143Z" clip-rule="evenodd"/></clipPath>
+  </defs>
+  <path d="M135 87 192 62Q230 82 268 62L325 87 402 143 353 220 318 204 322 391Q229 411 138 391L142 204 107 220 58 143Z" fill="url(#cloth)" fill-rule="evenodd" stroke="#3a3937" stroke-width="2"/>
+  <g clip-path="url(#outline)">
+    <path d="M146 171q84 17 168 0M151 373q77 20 157 0" fill="none" stroke="#e0c7a8" stroke-opacity=".42" stroke-width="2" stroke-dasharray="4 3"/><text x="230" y="244" text-anchor="middle" fill="#c9b89c" fill-opacity=".75" font-family="Georgia" font-style="italic" font-size="42" font-weight="bold">CREMA®</text><text x="230" y="270" text-anchor="middle" fill="#c9b89c" font-family="monospace" font-size="12" letter-spacing="3">EST. 2018</text>
+    <path d="M146 209 140 384Q230 401 320 384L315 209M76 158l35 53m273-53-35 53M186 74q43 32 88 0" stroke="#e2d4bd" stroke-opacity=".32" stroke-width="2" stroke-dasharray="3 3"/>
+    <path d="M135 87 192 62Q230 82 268 62L325 87 402 143 353 220 318 204 322 391Q229 411 138 391L142 204 107 220 58 143Z" fill="url(#weave)" fill-rule="evenodd"/>
+  </g>
+</svg>
