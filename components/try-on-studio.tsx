@@ -53,7 +53,7 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
   const drag = useRef<{ pointer: number; clientX: number; clientY: number; x: number; y: number }>(null);
 
   const catalog = useMemo(() => mockCatalog.map((product) => ({ product, stock: availableStock(state, product) }))
-    .filter(({ stock }) => stockStatus(stock).tone !== "out"), [state]);
+    .filter(({ product, stock }) => product.previewOnly || stockStatus(stock).tone !== "out"), [state]);
   const selected = catalog.find(({ product }) => product.id === productId) ?? catalog[0];
   const product = state.ready ? selected?.product : undefined;
   const activeSize = size && selected?.product.id === size.id && (selected.stock[size.value] ?? 0) > 0 ? size.value : null;
@@ -79,12 +79,13 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
     if (!sameComposition && useStore.getState().attempts >= TRYON_LIMIT) return;
 
     const request = { photo, id: product.id, revision };
-    const compositionPending = sameComposition ? Promise.resolve(previous.composition) : service.compose(photo, product.overlay);
+    const compositionPending = sameComposition
+      ? Promise.resolve(previous.composition) : service.compose(photo, product.overlay, product.localOverlayOutline ?? product.overlayOutline);
     void Promise.all([
       compositionPending,
       bodyFitAI.fit(photo.photo, product.fit, { retry: sameComposition && previous.revision !== revision }),
     ]).then(([composition, result]) => {
-      if (cancelled || stockStatus(availableStock(useStore.getState(), product)).tone === "out") return;
+      if (cancelled || (!product.previewOnly && stockStatus(availableStock(useStore.getState(), product)).tone === "out")) return;
       if (!sameComposition && !useStore.getState().consumeAttempt()) return;
       const next = { ...request, composition, result };
       lastApplied.current = next;
@@ -144,7 +145,7 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
       <div className="page-heading">
         <p className="eyebrow">Probador virtual · Beta</p>
         <h1 id="tryon-heading">PÓNTELA<span>.</span></h1>
-        <p>Sube una foto para acoplar la prenda automáticamente. La foto se procesa en tu dispositivo.</p>
+        <p>Sube una foto y elige una prenda. MediaPipe ajusta la posición en tu dispositivo. Activa Hugging Face para ver una versión generada de las prendas de torso.</p>
       </div>
       <div className="tryon-grid">
         <section className="studio-view" aria-label="Vista previa del probador">
@@ -193,27 +194,28 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
             <h2><span>02</span> Prueba una prenda</h2>
             {state.ready && selected ? (
               <>
-                <label className="field"><span>Prenda con stock</span>
-                  <select value={selected.product.id} disabled={busy || (remaining === 0 && !!active)} onChange={(event) => { setProductId(event.target.value); setSize(null); setError(""); }}>
+                <label className="field"><span id="tryon-product-label">Elige una prenda</span>
+                  <select aria-labelledby="tryon-product-label" value={selected.product.id} disabled={busy || (remaining === 0 && !!active)} onChange={(event) => { setProductId(event.target.value); setSize(null); setError(""); }}>
                     {catalog.map(({ product }) => <option key={product.id} value={product.id}>{product.name}</option>)}
                   </select>
                 </label>
-                <div className="studio-selection"><Image src={selected.product.overlay} alt="" width={61} height={56} unoptimized /><div><strong>{selected.product.collection}</strong><span>{formatCOP(selected.product.price)}</span></div></div>
+                <div className="studio-selection"><Image src={selected.product.overlay} alt="" width={61} height={56} unoptimized /><div><strong>{selected.product.collection}</strong><span>{selected.product.previewOnly ? "Foto real · Prueba virtual" : formatCOP(selected.product.price)}</span></div></div>
+                <div className="studio-generation">
+                  <label>
+                    <input type="checkbox" checked={optedIn} aria-describedby="hugging-face-help" disabled={!canGenerate || !photo || busy} onChange={(event) => setConsentPhoto(event.currentTarget.checked && photo ? photo.photo : null)} />
+                    <span>Activar IA de Hugging Face</span>
+                  </label>
+                  <p id="hugging-face-help">IDM-VTON recrea la prenda sobre tu torso y adapta su apariencia a tu postura. Marca la casilla para enviar esta foto a Hugging Face. Con la casilla marcada, el probador genera automáticamente al elegir otra prenda compatible.</p>
+                  {!generativeAvailable ? <p>Hugging Face no está configurado en este servidor.</p> : !canGenerate ? <p>MediaPipe detecta el rostro y ajusta la gorra en el dispositivo.</p> : !photo ? <p>Primero carga una foto o elige la de muestra.</p> : <p>Demostración de uso no comercial.</p>}
+                  <p role="status">{generation.pending ? "En cola o generando con IDM-VTON. El ajuste local sigue disponible." : generation.error || (generation.source ? "Resultado generativo listo." : "")}</p>
+                  {generation.error && <button type="button" className="button button-muted" onClick={generation.retry}>Reintentar generación</button>}
+                </div>
                 <div className="fit-feedback" role="status" aria-atomic="true" data-fit-state={fitting ? "fitting" : active?.result.status}>
                   {fitting ? "Acoplando prenda con IA…" : fitError || (
                     active ? fitMessages[active.result.status] : remaining === 0 ? "Usaste las cinco pruebas gratuitas de esta sesión." : "Elige una foto para comenzar."
                   )}
                 </div>
                 {(active || fitError) && <button type="button" className="button button-outline full" disabled={busy || fitting} onClick={() => setRevision((value) => value + 1)}><Sparkles size={16} /> Re-acoplar con IA</button>}
-                {canGenerate && photo && <div className="studio-generation">
-                  <label>
-                    <input type="checkbox" checked={optedIn} disabled={busy} onChange={(event) => setConsentPhoto(event.currentTarget.checked ? photo.photo : null)} />
-                    <span>Probar generación con IDM-VTON</span>
-                  </label>
-                  <p>Demo no comercial. Al activar esta opción se envía esta foto a Hugging Face para generar las prendas de torso que elijas.</p>
-                  <p role="status">{generation.pending ? "En cola o generando con IDM-VTON. El ajuste local sigue disponible." : generation.error || (generation.source ? "Resultado generativo listo." : "")}</p>
-                  {generation.error && <button type="button" className="button button-muted" onClick={generation.retry}>Reintentar generación</button>}
-                </div>}
                 {active && <div className="fit-controls">
                   <button type="button" className="button button-muted fit-reset" disabled={fitting} onClick={() => { setFit(active.result.fit); setLocalPreviewSource(generation.source ?? null); }}><RotateCcw size={14} /> Restablecer ajuste</button>
                   {adjustments.map(({ key, label, suffix }) => (
@@ -226,7 +228,7 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
               </>
             ) : <p>{state.ready ? "No hay prendas disponibles para probar." : "Cargando inventario…"}</p>}
           </section>
-          <section className="panel studio-step">
+          {product && !product.previewOnly && <section className="panel studio-step">
             <h2><span>03</span> Escoge tu talla</h2>
             <div className="size-picker" aria-label="Tallas disponibles">
               {state.ready && selected && sizes.filter((value) => (selected.stock[value] ?? 0) > 0).map((value) => <button type="button" key={value} aria-pressed={value === activeSize} onClick={() => { setSize({ id: selected.product.id, value }); setError(""); }}>{value}</button>)}
@@ -236,7 +238,7 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
               const result = useStore.getState().addItem(selected.product.id, activeSize);
               setError(result.ok ? "" : result.message);
             }}><ShoppingBag size={16} /> Agregar al Carrito desde el Probador</button>
-          </section>
+          </section>}
           {error && <p role="alert" className="notice form-error">{error}</p>}
         </div>
       </div>

@@ -40,7 +40,7 @@ export function defaultFit(profile = defaultProfile): Fit {
   const rule = ruleFor(profile);
   return {
     x: 50, y: rule.fallbackY, scale: rule.fallbackWidth, rotation: 0, opacity: rule.opacity,
-    anchor: rule.anchor, stretch: 1, shear: 0, shadow: rule.shadow,
+    anchor: rule.anchor, stretch: profile.artwork?.stretch ?? 1, shear: 0, shadow: rule.shadow,
   };
 }
 
@@ -292,7 +292,7 @@ export const bodyFitAI: BodyFitService = {
           y: Math.round(clamp(100 * geometry.position.y / frame.height, ...fitLimits.y)),
           scale: Math.round(clamp(100 * fittedWidth / frame.width, ...fitLimits.scale)),
           rotation: Math.round(clamp(geometry.angle * 180 / Math.PI, ...fitLimits.rotation)),
-          stretch: fittedHeight === undefined ? 1 : clamp(fittedHeight / fittedWidth, .55, 2.2),
+          stretch: fittedHeight === undefined ? base.stretch : clamp(fittedHeight / fittedWidth, .55, 2.2),
           shear: geometry.shear ?? 0,
         },
       };
