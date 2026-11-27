@@ -4,12 +4,12 @@ import { Client, handle_file } from "@gradio/client";
 import sharp from "sharp";
 import { mockCatalog } from "@/data/mockCatalog";
 import { supportsGenerativeTryOn } from "@/lib/tryon/generative";
+import { clearGarmentBackdrop } from "@/lib/tryon/garment-matte";
 
 export const runtime = "nodejs";
 export const maxDuration = 150;
 
 const space = "https://yisol-idm-vton.hf.space";
-const spaceId = "yisol/IDM-VTON";
 const maxBodyBytes = 4 * 1024 * 1024;
 const photoFormats = ["jpeg", "png", "webp"];
 
@@ -73,11 +73,9 @@ export async function POST(request: Request) {
   let client: Client | undefined;
   try {
     const asset = await readFile(join(process.cwd(), "public", product.overlay));
-    const garment = await sharp(asset).trim({ background: "#00000000" }).resize({
-      width: 768, height: 1024, fit: "contain", background: "#fff",
-    }).flatten({ background: "#fff" }).png().toBuffer();
+    const garment = await prepareGarment(asset, product.overlayOutline);
 
-    const connection = Client.connect(spaceId, { token: token as `hf_${string}`, events: ["data", "status"] });
+    const connection = Client.connect(space, { token: token as `hf_${string}`, events: ["data", "status"] });
     const connected = await abortable<Client>(connection.then((ready) => {
       if (signal.aborted) ready.close();
       return ready;
@@ -118,6 +116,21 @@ export async function POST(request: Request) {
   } finally {
     client?.close();
   }
+}
+
+async function prepareGarment(asset: Buffer, outline?: string) {
+  if (outline) {
+    const image = sharp(asset);
+    const { width, height } = await image.metadata();
+    const mask = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1000 1000" preserveAspectRatio="none"><path fill="white" d="${outline}"/></svg>`);
+    const { data, info } = await image.ensureAlpha().composite([{ input: mask, blend: "dest-in" }]).raw()
+      .toBuffer({ resolveWithObject: true });
+    clearGarmentBackdrop(data, info.width, info.height);
+    asset = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
+  }
+  return sharp(asset).trim({ background: "#00000000" }).resize({
+    width: 768, height: 1024, fit: "contain", background: "#fff",
+  }).flatten({ background: "#fff" }).png().toBuffer();
 }
 
 async function readBoundedBody(request: Request) {

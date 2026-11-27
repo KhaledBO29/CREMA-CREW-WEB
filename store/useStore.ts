@@ -122,6 +122,7 @@ export const useStore = create<Store>()(persist((set, get) => ({
     const state = get();
     const product = productsById[productId];
     if (!product || !Number.isInteger(quantity) || quantity < 0) return fail("La cantidad no es válida.");
+    if (product.previewOnly && quantity > 0) return fail("Esta referencia está disponible para prueba virtual.");
 
     const otherLines = state.cart.filter((line) => !sameLine(line, productId, size));
     const otherSizes = otherLines.filter((line) => line.productId === productId)

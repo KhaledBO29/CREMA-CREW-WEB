@@ -11,6 +11,7 @@ export type GarmentProfile = (
     anchor?: Point;
     referenceWidth?: number;
     referenceHeight?: number;
+    stretch?: number;
   };
 };
 

@@ -1,10 +1,11 @@
 import type { Fit } from "./fit";
+import { clearGarmentBackdrop } from "./garment-matte";
 
-export type TryOnComposition = { photo: HTMLImageElement; garment?: HTMLImageElement };
+export type TryOnComposition = { photo: HTMLImageElement; garment?: HTMLImageElement | HTMLCanvasElement };
 
 export interface TryOnService {
   loadPhoto(source: string): Promise<TryOnComposition>;
-  compose(photo: TryOnComposition, garmentSource: string): Promise<TryOnComposition>;
+  compose(photo: TryOnComposition, garmentSource: string, outline?: string): Promise<TryOnComposition>;
   draw(canvas: HTMLCanvasElement, composition: TryOnComposition, fit: Fit): void;
 }
 
@@ -37,8 +38,22 @@ export class CanvasTryOnService implements TryOnService {
     return { photo };
   }
 
-  async compose({ photo }: TryOnComposition, garmentSource: string): Promise<TryOnComposition> {
-    return { photo, garment: await loadImage(garmentSource) };
+  async compose({ photo }: TryOnComposition, garmentSource: string, outline?: string): Promise<TryOnComposition> {
+    const garment = await loadImage(garmentSource);
+    if (!outline) return { photo, garment };
+    const filtered = document.createElement("canvas");
+    filtered.width = garment.naturalWidth;
+    filtered.height = garment.naturalHeight;
+    const brush = filtered.getContext("2d");
+    if (!brush) throw new Error("No se pudo preparar la prenda.");
+    brush.scale(filtered.width / 1000, filtered.height / 1000);
+    brush.clip(new Path2D(outline));
+    brush.setTransform(1, 0, 0, 1, 0, 0);
+    brush.drawImage(garment, 0, 0);
+    const pixels = brush.getImageData(0, 0, filtered.width, filtered.height);
+    clearGarmentBackdrop(pixels.data, filtered.width, filtered.height);
+    brush.putImageData(pixels, 0, 0);
+    return { photo, garment: filtered };
   }
 
   draw(canvas: HTMLCanvasElement, { photo, garment }: TryOnComposition, fit: Fit) {
@@ -53,7 +68,8 @@ export class CanvasTryOnService implements TryOnService {
     brush.drawImage(photo, 0, 0, width, height);
     if (!garment) return;
     const garmentWidth = width * fit.scale / 100;
-    const garmentHeight = garmentWidth * garment.naturalHeight / garment.naturalWidth * fit.stretch;
+    const aspect = garment instanceof HTMLImageElement ? garment.naturalHeight / garment.naturalWidth : garment.height / garment.width;
+    const garmentHeight = garmentWidth * aspect * fit.stretch;
     brush.save();
     brush.translate(width * fit.x / 100, height * fit.y / 100);
     brush.rotate(fit.rotation * Math.PI / 180);

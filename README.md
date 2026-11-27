@@ -44,7 +44,9 @@ El servicio `services/bodyFitAI.ts` separa la detección, las reglas por prenda 
 
 ### Generación con IDM-VTON
 
-Configura `HF_TOKEN` en `.env.local` y reinicia Next.js. Selecciona una camiseta, un hoodie o una chaqueta con stock, usa la foto de prueba y activa **Probar generación con IDM-VTON**. La vista local queda disponible durante la espera y también puedes compararla con el resultado generativo. La balaclava y los perfiles fuera del torso siguen usando MediaPipe.
+Configura `HF_TOKEN` en `.env.local` y reinicia Next.js. Selecciona **Hoodie Rosas Azul**, **Chaqueta Denim Patchwork** o **Sobrecamisa Mostaza**, usa la foto de prueba y marca **Activar IA de Hugging Face**. La casilla se conserva al cambiar de prenda con la misma foto. Una foto nueva requiere marcarla de nuevo. La vista local queda disponible durante la espera y puedes compararla con el resultado generativo.
+
+Las cuatro fotos de CREMA están en el catálogo como referencias de prueba. La gorra se ajusta al rostro con MediaPipe. Los precios, las tallas y el stock de venta de estas cuatro referencias están pendientes de confirmación.
 
 Al activar la opción se envía a Hugging Face una copia de la foto actual y la capa de la prenda elegida. La ruta de servidor `/api/try-on` se autentica con el token y devuelve la imagen con `Cache-Control: no-store`. La disponibilidad y las cuotas dependen de ZeroGPU. El Space oficial usa un enmascarado de torso y el modelo se publica con licencia no comercial CC BY-NC-SA 4.0. [Código del Space](https://huggingface.co/spaces/yisol/IDM-VTON/blob/main/app.py) · [Licencia del modelo](https://huggingface.co/yisol/IDM-VTON#license)
 

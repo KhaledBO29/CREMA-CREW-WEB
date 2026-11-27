@@ -139,3 +139,5 @@ body:has(dialog[open]) { overflow: hidden; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: .01ms !important; }
 }
+.product-visual-photo { background: #f7f7f7; }
+.product-visual-photo .product-photos img { padding: 0; filter: none; }
