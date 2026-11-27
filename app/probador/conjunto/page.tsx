@@ -6,5 +6,5 @@ import "./outfits.css";
 export const metadata: Metadata = { title: "Armar conjunto" };
 
 export default function OutfitPage() {
-  return <OutfitStudio generativeAvailable={false} />;
+  return <OutfitStudio generativeAvailable={Boolean(process.env.TRYON_SESSION_SECRET && process.env.HF_TOKEN?.trim())} />;
 }

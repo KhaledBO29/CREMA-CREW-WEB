@@ -60,6 +60,7 @@ export function OutfitStudio({ generativeAvailable }: { generativeAvailable: boo
   const { quota, refreshQuota } = useTryOnQuota();
   const gallery = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const aiCanvas = useRef<HTMLCanvasElement>(null);
   const lastFrame = useRef<Frame | null>(null);
   const drag = useRef<{ pointer: number; x: number; y: number; fit: Fit } | null>(null);
   const catalog = useMemo(() => mockCatalog.filter((product) =>
@@ -118,6 +119,28 @@ export function OutfitStudio({ generativeAvailable }: { generativeAvailable: boo
     service.drawLayers(canvas.current, photo.photo, sceneLayers(activeFrame));
   }, [photo, activeFrame]);
 
+  useEffect(() => {
+    if (!generatedPreview || !activeFrame || !aiCanvas.current) return;
+    let cancelled = false;
+    void service.loadPhoto(generatedPreview).then(async (generated) => {
+      const head = productsById[activeFrame.pieces.head ?? ""];
+      let layers: TryOnLayer[] = [];
+      if (head?.fit.category === "HEADWEAR") {
+        const [composition, adjustment] = await Promise.all([
+          service.compose(generated, head.overlay, head.localOverlayOutline ?? head.overlayOutline),
+          bodyFitAI.fit(generated.photo, head.fit, { retry: true }),
+        ]);
+        layers = [{ composition, fit: adjustment.fit }];
+      }
+      if (!cancelled && aiCanvas.current) service.drawLayers(aiCanvas.current, generated.photo, layers);
+    }).catch(async () => {
+      if (cancelled || !aiCanvas.current) return;
+      const generated = await service.loadPhoto(generatedPreview).catch(() => null);
+      if (generated && aiCanvas.current) service.drawLayers(aiCanvas.current, generated.photo, []);
+    });
+    return () => { cancelled = true; };
+  }, [generatedPreview, activeFrame]);
+
   async function selectPhoto(file?: File) {
     setBusy(true);
     setError("");
@@ -169,13 +192,13 @@ export function OutfitStudio({ generativeAvailable }: { generativeAvailable: boo
     setSaving(true);
     setError("");
     try {
-      if (generatedPreview) {
-        const generated = await service.loadPhoto(generatedPreview);
-        service.drawLayers(canvas.current, generated.photo, []);
+      let previewCanvas = canvas.current;
+      if (generatedPreview && aiCanvas.current) {
+        previewCanvas = aiCanvas.current;
       } else {
         service.drawLayers(canvas.current, activeFrame.photo.photo, sceneLayers(activeFrame));
       }
-      const preview = await savePreview(canvas.current);
+      const preview = await savePreview(previewCanvas);
       const id = await saveOutfit({ name: name.trim() || undefined, pieces: activeFrame.pieces, preview, createdAt: new Date().toISOString() });
       setSaved(`${name.trim() || `Conjunto ${id}`} guardado`);
       setName("");
@@ -197,12 +220,16 @@ export function OutfitStudio({ generativeAvailable }: { generativeAvailable: boo
       <section className="studio-view" aria-label="Vista del conjunto">
         <div className="studio-view-top"><span><ScanLine size={18} /> Vista de cuerpo completo</span>
           <strong aria-live="polite">{isAdmin ? "Modo Admin · Ilimitado" : quota ? `Pruebas disponibles: ${remaining} / ${MAX_CLIENT_TRYON_ATTEMPTS}` : "Vista rápida"}</strong>
+          {isAdmin && generation.engine && <small className="tryon-engine-badge" data-engine={generation.fallback ? "quick" : "vton"}>{generation.engine}</small>}
         </div>
-        <div className="studio-canvas">
+        <div className={`studio-canvas${generatedPreview ? " studio-canvas-comparison" : ""}`}>
           {!photo && <div className="studio-empty"><Camera size={38} /><strong>Tu foto aparece aquí</strong><span>Incluye la cabeza y los dos pies.</span></div>}
           <canvas ref={canvas} hidden={!photo || Boolean(generatedPreview)} className={adjusting ? "draggable" : undefined} aria-label="Vista del conjunto sobre tu foto"
             onPointerDown={startDrag} onPointerMove={moveLayer} onLostPointerCapture={() => { drag.current = null; }} />
-          {generatedPreview && photo && <Image src={generatedPreview} alt="Resultado fotorrealista del conjunto seleccionado" width={photo.photo.naturalWidth} height={photo.photo.naturalHeight} unoptimized />}
+          {generatedPreview && photo && <div className="tryon-before-after" aria-label="Comparación antes y después del conjunto">
+            <figure><Image src={photo.photo.src} alt="Foto antes de vestir el conjunto" width={photo.photo.naturalWidth} height={photo.photo.naturalHeight} unoptimized /><figcaption>Antes</figcaption></figure>
+            <figure><canvas ref={aiCanvas} aria-label="Resultado después del Virtual Try-On y el acople facial" /><figcaption>Después</figcaption></figure>
+          </div>}
         </div>
         <div className="studio-tip studio-preview-actions">
           <span>{generatedPreview ? "Vista generada" : "Arrastra la prenda activa para moverla. Las otras piezas conservan su posición."}</span>
@@ -256,7 +283,7 @@ export function OutfitStudio({ generativeAvailable }: { generativeAvailable: boo
               if (!photo) return;
               setManualRequest({ photo: photo.photo, idsKey });
               generation.retry();
-            }}>Generar conjunto realista</button>}
+            }}>Generar conjunto con IA</button>}
             <p role="status">{generation.pending ? "Preparando tu conjunto…" : generation.fallback ? "Ajuste rápido aplicado" : ""}</p>
           </div>}
           {atLimit && <p className="notice">Alcanzaste el límite de {MAX_CLIENT_TRYON_ATTEMPTS} pruebas.</p>}
