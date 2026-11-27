@@ -12,6 +12,7 @@ import { MAX_CLIENT_TRYON_ATTEMPTS } from "@/lib/tryon/quota";
 import { useGenerativeTryOn, useTryOnQuota } from "@/lib/tryon/use-generative-try-on";
 import { bodyFitAI, defaultFit, type BodyFitResult, type BodyFitStatus } from "@/services/bodyFitAI";
 import { availableStock, stockStatus, useStore } from "@/store/useStore";
+import { OutfitLinks } from "./outfits/outfit-links";
 
 const service = new CanvasTryOnService();
 const samplePhoto = "/media/crema-modelo.webp";
@@ -155,6 +156,7 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
         <h1 id="tryon-heading">PÓNTELA<span>.</span></h1>
         <p>Sube una foto y elige qué te quieres probar.</p>
       </div>
+      <OutfitLinks current="/probador" />
       <div className="tryon-grid">
         <section className="studio-view" aria-label="Vista previa del probador">
           <div className="studio-view-top"><span><ScanLine size={17} /> Vista previa</span>

@@ -48,7 +48,17 @@ Configura `HF_TOKEN`, `TRYON_SESSION_SECRET` y `TRYON_ADMIN_KEY` en `.env.local`
 
 El cliente tiene cinco solicitudes por sesión de navegador. En `/admin/acceso-probador`, el administrador inicia sesión con `TRYON_ADMIN_KEY` y genera sin tope en CREMA. La sesión usa una cookie firmada y los intentos se registran en el directorio temporal del servidor para esta beta de una instancia. Un despliegue distribuido requiere un contador compartido.
 
-Las cuatro fotos de CREMA están en el catálogo como referencias de prueba. La gorra se ajusta al rostro con MediaPipe. Los precios, las tallas y el stock de venta de estas cuatro referencias están pendientes de confirmación.
+Las cuatro fotos de CREMA están en el catálogo con precios e inventario de demostración. La gorra se ajusta al rostro con MediaPipe. Confirma precios y cantidades en el catálogo antes de usar el checkout para ventas.
+
+### Conjuntos e inventario
+
+1. Abre `/probador/conjunto` y toma una foto de cuerpo completo, súbela desde la galería o usa el modelo de prueba.
+2. Elige cabeza, torso y piernas. **Reacoplar conjunto** recalcula las tres capas. Los controles y el arrastre modifican solo la prenda activa.
+3. Guarda las combinaciones que te interesen. En `/inventario`, marca varios conjuntos, elige una talla por prenda y agrégalos juntos al carrito. El carrito comprueba el stock y los límites de drop antes de agregar cualquier pieza.
+
+Las miniaturas y los conjuntos se guardan en IndexedDB en este navegador. La vista combinada usa el ajuste local por capas. Para poses cruzadas o prendas ocultas, conviene mantener visible la zona que quieres vestir y retocar la capa correspondiente. Los jeans y su stock son de demostración.
+
+Activos de prueba creados con ImageGen. `public/media/crema-modelo-cuerpo-completo.webp` muestra a un modelo en pose frontal con cabeza, manos y pies visibles. `public/catalog/crema/jeans-denim-recto.webp` muestra jeans índigo de corte recto en vista frontal con fondo transparente.
 
 Al activar la opción se envía a Hugging Face una copia de la foto actual y la capa de la prenda elegida. La ruta de servidor `/api/try-on` se autentica con el token y devuelve la imagen con `Cache-Control: no-store`. La disponibilidad y las cuotas dependen de ZeroGPU. El Space oficial usa un enmascarado de torso y el modelo se publica con licencia no comercial CC BY-NC-SA 4.0. [Código del Space](https://huggingface.co/spaces/yisol/IDM-VTON/blob/main/app.py) · [Licencia del modelo](https://huggingface.co/yisol/IDM-VTON#license)
 
