@@ -4,19 +4,22 @@ import type { NextRequest } from "next/server";
 import sharp from "sharp";
 import { mockCatalog, type Product } from "@/data/mockCatalog";
 import { supportsGenerativeTryOn } from "@/lib/tryon/generative";
-import { editVirtualTryOn } from "@/lib/tryon/gemini-image";
 import { clearGarmentBackdrop } from "@/lib/tryon/garment-matte";
 import { claimTryOnAttempt, getTryOnQuota, getTryOnSession } from "@/lib/tryon/quota-server";
+import { vtonService } from "@/services/vtonService";
 
 export const runtime = "nodejs";
 export const maxDuration = 150;
 
 const maxBodyBytes = 4 * 1024 * 1024;
 const photoFormats = ["jpeg", "png", "webp"];
-const quickFit = "Ajuste rápido aplicado";
 
 function errorResponse(message: string, status: number) {
   return Response.json({ message }, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+function fallbackResponse() {
+  return Response.json({ fallback: true }, { headers: { "Cache-Control": "no-store" } });
 }
 
 function hasStock(product: Product) {
@@ -37,10 +40,10 @@ export async function POST(request: NextRequest) {
   if (origin && origin !== `http://${host}` && origin !== `https://${host}`) {
     return errorResponse("Solicitud de origen inválido.", 403);
   }
-  if (!process.env.GEMINI_API_KEY?.trim()) return errorResponse(quickFit, 503);
+  if (!process.env.HF_TOKEN?.trim()) return fallbackResponse();
 
   const session = getTryOnSession(request);
-  if (!session) return errorResponse(quickFit, 428);
+  if (!session) return fallbackResponse();
   if ((await getTryOnQuota(session)).remaining === 0) return errorResponse("Alcanzaste el límite de 5 pruebas.", 429);
 
   const contentType = request.headers.get("content-type");
@@ -57,6 +60,7 @@ export async function POST(request: NextRequest) {
   const file = form.get("photo");
   const products = selectedProducts(form);
   if (!products.length) return errorResponse("Elige hasta tres prendas disponibles.", 400);
+  if (products.length !== 1) return fallbackResponse();
   if (!(file instanceof File) || !file.size) return errorResponse("Falta la foto.", 400);
 
   let photo: Buffer;
@@ -72,21 +76,25 @@ export async function POST(request: NextRequest) {
     return errorResponse("No se pudo abrir la foto.", 400);
   }
 
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(120_000)]);
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(35_000)]);
   try {
-    const garments = await Promise.all(products.map(async (product) => ({
+    const product = products[0];
+    const garment = await prepareGarment(product);
+    if (signal.aborted) return fallbackResponse();
+    const output = await vtonService.tryOn({
+      person: { data: photo, mimeType: "image/jpeg" },
+      garment: { data: garment, mimeType: "image/png" },
       product,
-      image: { data: await prepareGarment(product), mimeType: "image/png" as const },
-    })));
-    if (signal.aborted) return errorResponse(quickFit, 504);
-    const output = await editVirtualTryOn({ data: photo, mimeType: "image/jpeg" }, garments, signal);
+      signal,
+    });
+    if (!output) return fallbackResponse();
     if (!await claimTryOnAttempt(session)) return errorResponse("Alcanzaste el límite de 5 pruebas.", 429);
     const verified = await sharp(output.data, { limitInputPixels: 20_000_000 }).rotate().toBuffer();
     return new Response(new Uint8Array(verified), {
       headers: { "Content-Type": output.mimeType, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
     });
   } catch {
-    return errorResponse(quickFit, signal.aborted ? 504 : 502);
+    return fallbackResponse();
   }
 }
 

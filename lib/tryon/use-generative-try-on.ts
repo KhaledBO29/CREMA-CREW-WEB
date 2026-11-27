@@ -70,6 +70,13 @@ export function useGenerativeTryOn(
       submitted = true;
       const response = await fetch("/api/try-on", { method: "POST", body: form, signal: controller.signal });
       if (!response.ok) throw new Error("Vista no disponible");
+      const contentType = response.headers.get("content-type")?.split(";")[0];
+      if (contentType === "application/json") {
+        const result = await response.json() as { fallback?: boolean };
+        if (result.fallback && !controller.signal.aborted) setGeneration({ key: request, fallback: true });
+        return;
+      }
+      if (!contentType?.startsWith("image/")) throw new Error("Vista no disponible");
       const output = await response.blob();
       if (controller.signal.aborted) return;
       source = URL.createObjectURL(output);

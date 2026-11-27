@@ -42,9 +42,9 @@ El servicio `services/bodyFitAI.ts` separa la detección, las reglas por prenda 
 
 ## Despliegue
 
-### Generación fotorrealista con Gemini
+### Generación gratuita con Hugging Face
 
-Configura `GEMINI_API_KEY`, `TRYON_SESSION_SECRET` y `TRYON_ADMIN_KEY` en `.env.local` y reinicia Next.js. `GEMINI_IMAGE_MODEL` permite cambiar el modelo de imagen sin tocar el código. Selecciona una prenda de cabeza, torso o piernas, usa una foto y pulsa **Generar vista** o activa **Generación automática al cambiar prenda**. En `/probador/conjunto` se pueden enviar hasta tres prendas en una sola generación. Una foto nueva requiere volver a activar el interruptor y la vista local permanece disponible durante la espera.
+Configura `HF_TOKEN`, `TRYON_SESSION_SECRET` y `TRYON_ADMIN_KEY` en `.env.local` y reinicia Next.js. Selecciona una prenda con stock, usa una foto y pulsa **Generar vista** o activa **Generación automática al cambiar prenda**. El servidor prueba Spaces públicos compatibles durante un máximo total aproximado de 32 segundos. Si están dormidos, llenos o fuera de línea, la interfaz conserva automáticamente el ajuste rápido local. Cabeza y accesorios usan el acople local; Leffa admite prendas superiores e inferiores, e IDM‑VTON se usa para torso y abrigo.
 
 El cliente tiene cinco solicitudes por sesión de navegador. En `/admin/acceso-probador`, el administrador inicia sesión con `TRYON_ADMIN_KEY` y genera sin tope en CREMA. La sesión usa una cookie firmada y los intentos se registran en el directorio temporal del servidor para esta beta de una instancia. Un despliegue distribuido requiere un contador compartido.
 
@@ -56,11 +56,11 @@ Las cuatro fotos de CREMA están en el catálogo con precios e inventario de dem
 2. Elige cabeza, torso y piernas. **Reacoplar conjunto** recalcula las tres capas. Los controles y el arrastre modifican solo la prenda activa.
 3. Guarda las combinaciones que te interesen. En `/inventario`, marca varios conjuntos, elige una talla por prenda y agrégalos juntos al carrito. El carrito comprueba el stock y los límites de drop antes de agregar cualquier pieza.
 
-Las miniaturas y los conjuntos se guardan en IndexedDB en este navegador. La vista combinada conserva el ajuste local por capas como respaldo y puede guardar la imagen generada cuando está visible. Para poses cruzadas o prendas ocultas, conviene mantener visible la zona que quieres vestir y retocar la capa correspondiente. Los jeans y su stock son de demostración.
+Las miniaturas y los conjuntos se guardan en IndexedDB en este navegador. La vista combinada usa el ajuste local por capas. Para poses cruzadas o prendas ocultas, conviene mantener visible la zona que quieres vestir y retocar la capa correspondiente. Los jeans y su stock son de demostración.
 
 Activos de prueba creados con ImageGen. `public/media/crema-modelo-cuerpo-completo.webp` muestra a un modelo en pose frontal con cabeza, manos y pies visibles. `public/catalog/crema/jeans-denim-recto.webp` muestra jeans índigo de corte recto en vista frontal con fondo transparente.
 
-Al activar la opción, la ruta privada `/api/try-on` envía la foto preparada y las referencias seleccionadas a Gemini Image Editing. La clave nunca llega al navegador. La respuesta se acepta únicamente si contiene una imagen válida y se devuelve con `Cache-Control: no-store`; cualquier fallo mantiene el ajuste local.
+Al activar la opción, la ruta privada `/api/try-on` envía la foto preparada y la referencia seleccionada a un Space público mediante `@gradio/client`. El token nunca llega al navegador. La respuesta sólo se acepta si contiene una imagen válida y se devuelve con `Cache-Control: no-store`; cualquier fallo responde `{ "fallback": true }` y no descuenta una prueba.
 
 ### Vercel
 
