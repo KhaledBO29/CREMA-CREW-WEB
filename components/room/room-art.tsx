@@ -1,5 +1,19 @@
+import { memo } from "react";
 import type { Avatar, RoomStyle } from "@/store/useCrewRoom";
 import type { Product } from "@/data/mockCatalog";
+import { AvatarHeadwear, AvatarTorso } from "./avatar-clothes";
+
+function RoomComputer({ x, y }: { x: number; y: number }) {
+  return <g transform={`translate(${x} ${y})`}>
+    <rect width="128" height="67" rx="6" fill="#18181f" stroke="#9a8075" strokeWidth="3" />
+    <rect x="8" y="8" width="112" height="49" rx="3" fill="#242236" />
+    <path d="M18 47l36-22 22 10 28-17" stroke="#efb746" strokeWidth="2" fill="none" />
+    <circle cx="104" cy="18" r="3" fill="#facc15" />
+    <text x="19" y="23" fill="#fff0c8" fontSize="11" fontWeight="800">CREMA DROPS</text>
+    <path d="M54 68h20v10H54zM36 79h56v5H36z" fill="#38313c" stroke="#75606a" strokeWidth="2" />
+    <path d="M22 94l10-7h68l9 7z" fill="#2a2430" stroke="#a18a84" strokeWidth="2" />
+  </g>;
+}
 
 function StudioWall() {
   return <g>
@@ -18,9 +32,7 @@ function StudioWall() {
     {[0, 1, 2, 3, 4, 5].map((box) => <g key={box} transform={`translate(${75 + (box % 3) * 81} ${388 + Math.floor(box / 3) * 47})`}>
       <rect width="60" height="30" rx="2" fill={["#944634", "#4b4440", "#92763e"][box % 3]} /><path d="M2 8h56" stroke="#cfb2a1" opacity=".55" /><rect x="23" y="16" width="14" height="4" rx="1" fill="#e8cfab" opacity=".6" />
     </g>)}
-    <rect x="86" y="345" width="129" height="28" rx="4" fill="#161719" stroke="#5c5b61" strokeWidth="2" />
-    <ellipse cx="137" cy="350" rx="34" ry="10" fill="#353339" stroke="#77747c" /><ellipse cx="137" cy="351" rx="13" ry="4" fill="#e4a641" />
-    <path d="M180 345l-16 4-4 7" stroke="#b1a79c" strokeWidth="2" fill="none" />
+    <RoomComputer x={86} y={283} />
     <rect x="232" y="307" width="49" height="68" rx="3" fill="#19191c" stroke="#606068" strokeWidth="2" /><circle cx="256" cy="349" r="13" fill="#393942" stroke="#686873" /><circle cx="256" cy="323" r="5" fill="#a27a48" />
   </g>;
 }
@@ -33,8 +45,7 @@ function LoftWall() {
     <rect x="202" y="326" width="139" height="112" rx="5" fill="#87655a" stroke="#c39682" strokeWidth="2" />
     <path d="M203 357h137m-137 36h137m-72-35v79" stroke="#5d4848" strokeWidth="3" /><path d="M256 347h30m-65 30h25m47 0h25m-97 37h25m47 0h25" stroke="#e5bfa9" strokeWidth="2.5" />
     <path d="M211 439v23m119-23v23" stroke="#715148" strokeWidth="5" />
-    <path d="M219 328l-2-34 20-8 15 7v35m38 0v-23l22-8 15 6v25" stroke="#a88b82" strokeWidth="2" fill="#59382d" />
-    <circle cx="263" cy="315" r="17" fill="#34282b" stroke="#b48c7a" strokeWidth="2" /><circle cx="263" cy="315" r="6" fill="#db995a" />
+    <RoomComputer x={208} y={232} />
     <rect x="222" y="123" width="112" height="122" fill="#3b2b39" stroke="#a8817a" strokeWidth="3" />
     <path d="M236 219v-65h85v65z" fill="#c58185" /><path d="M237 210l42-52 40 52z" fill="#542c52" /><circle cx="286" cy="180" r="15" fill="#f8bc8f" />
     <text x="278" y="234" textAnchor="middle" fill="#ffd5ba" fontSize="10" fontWeight="800" letterSpacing="2">CREMA STUDIO</text>
@@ -44,7 +55,7 @@ function LoftWall() {
   </g>;
 }
 
-export function RoomScene({ room }: { room: RoomStyle }) {
+export const RoomScene = memo(function RoomScene({ room }: { room: RoomStyle }) {
   const loft = room === "girl";
   const accent = loft ? "#f2b092" : "#efb746";
   const wall = loft ? "#51404d" : "#302a2b";
@@ -73,7 +84,7 @@ export function RoomScene({ room }: { room: RoomStyle }) {
     <rect x="683" y="97" width="118" height="43" rx="3" fill="#231d22" stroke={accent} opacity=".94" />
     <text x="742" y="124" textAnchor="middle" fontWeight="900" fontStyle="italic" fill={accent} fontSize="22">CREMA ®</text>
   </svg>;
-}
+});
 
 const hairPaths: Record<Avatar["hair"], string> = {
   fade: "M-46 73Q-53 26-27 16Q1 0 32 21Q52 36 46 70L37 53Q17 58-13 42Q-30 67-40 57Z",
@@ -83,7 +94,7 @@ const hairPaths: Record<Avatar["hair"], string> = {
   ondas: "M-49 66Q-62 53-52 39Q-57 23-38 22Q-38 5-17 14Q-7 0 8 11Q25-2 33 17Q54 12 54 31Q68 43 49 62l-14-8Q23 58 18 44Q7 54-3 42Q-12 56-23 46l-10 15Z",
 };
 
-export function RoomAvatar({ avatar, body, head }: { avatar: Avatar; body?: Product; head?: Product }) {
+export const RoomAvatar = memo(function RoomAvatar({ avatar, body, head }: { avatar: Avatar; body?: Product; head?: Product }) {
   const petite = avatar.silhouette === "girl";
   return <svg className="room-avatar" viewBox="-104 0 208 306" aria-hidden="true">
     <ellipse cy="294" rx="77" ry="11" fill="#131016" opacity=".8" />
@@ -91,11 +102,8 @@ export function RoomAvatar({ avatar, body, head }: { avatar: Avatar; body?: Prod
     <path d="M-36 207l7 49m66-51l-7 50" stroke="#575365" strokeWidth="2" opacity=".7" />
     <path d="M-40 260h25l12 16v11h-59v-9zm54 0h25l20 18v9H3v-10z" fill="#eae2d8" stroke="#18171d" strokeWidth="3" />
     <path d="M-61 280h54m12 0h52" stroke="#ad9f9d" strokeWidth="4" /><path d="M-41 270h19m40 0h20" stroke="#665d68" strokeWidth="2" />
-    <path d="M-40 125l-22 12-16 45q-4 14 10 17l13-4 13-40m83-30l22 12 16 45q4 14-10 17l-13-4-13-40" fill={avatar.skin} stroke="#271b23" strokeWidth="3" />
     <path d="M-17 113h34v28h-34z" fill={avatar.skin} stroke="#37252b" strokeWidth="2" />
-    <path d={petite ? "M-18 122l-27 6-15 26 18 12 8-14-4 43h76l-4-43 8 14 18-12-15-26-27-6q-18 16-36 0z" : "M-18 122l-32 6-19 25 24 16 8-15-5 41h84l-5-41 8 15 24-16-19-25-32-6q-18 16-36 0z"} fill={body ? "#19171e" : "#575261"} stroke="#22202a" strokeWidth="3" />
-    {body && <image href={body.roomAsset2D.src} x="-80" y="108" width="160" height="107" preserveAspectRatio="none" />}
-    {!body && <path d="M-16 155h32m-19 6h6" stroke="#bdb1aa" strokeWidth="2" />}
+    <AvatarTorso petite={petite} skin={avatar.skin} product={body} />
     <path d="M-41 62q-13-7-14 7 0 17 14 17m82-24q13-7 14 7 0 17-14 17" fill={avatar.skin} stroke="#37252b" strokeWidth="3" />
     <path d="M-44 52Q-43 23 0 19q43 4 44 33l-4 32q-4 28-40 36-36-8-40-36z" fill={avatar.skin} stroke="#37252b" strokeWidth="3" />
     <path d="M-25 64l14-3m23 0l14 3" stroke="#3c2828" strokeWidth="2.5" />
@@ -104,6 +112,6 @@ export function RoomAvatar({ avatar, body, head }: { avatar: Avatar; body?: Prod
     <path d={avatar.expression === "seria" ? "M-6 98h12" : "M-8 96q8 9 16 0"} stroke="#63382e" strokeWidth="2.5" fill="none" strokeLinecap="round" />
     <path d={hairPaths[avatar.hair]} fill={avatar.hairColor} stroke="#211824" strokeWidth="2" />
     {avatar.glasses && <path d="M-33 67h27v8q-4 12-15 10-10 0-12-10zm39 0h27v8q-2 10-12 10-11 2-15-10zm-12 4h12m-43-2h4m66 0h4" stroke="#24212b" strokeWidth="3" fill="#473745" fillOpacity=".35" />}
-    {head && <image href={head.roomAsset2D.src} x="-104" y="-9" width="208" height="166" preserveAspectRatio="none" />}
+    {head && <AvatarHeadwear product={head} />}
   </svg>;
-}
+});
