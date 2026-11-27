@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 440" fill="none">
+  <defs>
+    <linearGradient id="cloth" x1="98" y1="58" x2="343" y2="404" gradientUnits="userSpaceOnUse"><stop stop-color="#5c325f"/><stop offset=".49" stop-color="#291c37"/><stop offset="1" stop-color="#5c325f"/></linearGradient>
+    <pattern id="weave" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M.5 0v4M2.5 1v2" stroke="#fff" stroke-opacity=".09" stroke-width="1"/></pattern>
+    <clipPath id="outline"><path d="M135 87 192 62Q230 82 268 62L325 87 402 143 353 220 318 204 322 391Q229 411 138 391L142 204 107 220 58 143Z" clip-rule="evenodd"/></clipPath>
+  </defs>
+  <path d="M135 87 192 62Q230 82 268 62L325 87 402 143 353 220 318 204 322 391Q229 411 138 391L142 204 107 220 58 143Z" fill="url(#cloth)" fill-rule="evenodd" stroke="#5c325f" stroke-width="2"/>
+  <g clip-path="url(#outline)">
+    <path d="M143 203v185m175-185v185M106 113l49 64M354 113l-49 64" stroke="#a78996" stroke-width="9" opacity=".55"/><text x="231" y="162" text-anchor="middle" fill="#e2c9bb" font-size="29" font-family="sans-serif" font-weight="bold" letter-spacing="7">CREMA</text><text x="230" y="284" text-anchor="middle" fill="#d5b8b1" stroke="#b68c98" stroke-width="2" font-size="111" font-family="sans-serif" font-weight="bold">99</text>
+    <path d="M146 209 140 384Q230 401 320 384L315 209M76 158l35 53m273-53-35 53M186 74q43 32 88 0" stroke="#e2d4bd" stroke-opacity=".32" stroke-width="2" stroke-dasharray="3 3"/>
+    <path d="M135 87 192 62Q230 82 268 62L325 87 402 143 353 220 318 204 322 391Q229 411 138 391L142 204 107 220 58 143Z" fill="url(#weave)" fill-rule="evenodd"/>
+  </g>
+</svg>

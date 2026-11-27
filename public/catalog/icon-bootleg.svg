@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 440" fill="none">
+  <defs>
+    <linearGradient id="cloth" x1="98" y1="58" x2="343" y2="404" gradientUnits="userSpaceOnUse"><stop stop-color="#3a3937"/><stop offset=".49" stop-color="#181817"/><stop offset="1" stop-color="#3a3937"/></linearGradient>
+    <pattern id="weave" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M.5 0v4M2.5 1v2" stroke="#fff" stroke-opacity=".09" stroke-width="1"/></pattern>
+    <clipPath id="outline"><path d="M135 87 192 62Q230 82 268 62L325 87 402 143 353 220 318 204 322 391Q229 411 138 391L142 204 107 220 58 143Z" clip-rule="evenodd"/></clipPath>
+  </defs>
+  <path d="M135 87 192 62Q230 82 268 62L325 87 402 143 353 220 318 204 322 391Q229 411 138 391L142 204 107 220 58 143Z" fill="url(#cloth)" fill-rule="evenodd" stroke="#3a3937" stroke-width="2"/>
+  <g clip-path="url(#outline)">
+    <g transform="translate(153 137)"><text x="77" y="25" text-anchor="middle" fill="#d2af7a" font-family="Georgia" font-size="28" font-weight="bold" letter-spacing="3">ICON</text><path d="M79 42 92 57 114 57 122 74 137 88 125 107 129 126 107 126 94 142 77 126 56 142 45 126 23 129 28 107 15 89 34 75 40 56 62 57Z" fill="#aa765d"/><circle cx="78" cy="88" r="46" fill="#d7c8ad"/><path d="M68 48q-28 20-20 52l11 21 38 3 12-22q12-34-20-54Z" fill="#343033"/><path d="m57 82 17-9 20 3 7 15-5 19-14 9-17-6-8-17Z" fill="#e0bb8c"/><path d="M60 88h13m12 0h12M71 104q11 5 22 0" stroke="#343033" stroke-width="3" fill="none"/><path d="m20 143 114 0m-101 12h87" stroke="#bda27f" stroke-width="3"/><text x="77" y="179" text-anchor="middle" fill="#e9d4ad" font-family="Georgia" font-size="16" font-style="italic">ICON BOOTLEG</text></g>
+    <path d="M146 209 140 384Q230 401 320 384L315 209M76 158l35 53m273-53-35 53M186 74q43 32 88 0" stroke="#e2d4bd" stroke-opacity=".32" stroke-width="2" stroke-dasharray="3 3"/>
+    <path d="M135 87 192 62Q230 82 268 62L325 87 402 143 353 220 318 204 322 391Q229 411 138 391L142 204 107 220 58 143Z" fill="url(#weave)" fill-rule="evenodd"/>
+  </g>
+</svg>
