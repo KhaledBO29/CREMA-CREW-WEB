@@ -1,5 +1,6 @@
 .room-heading { position: relative; }
 .room-heading h1 { font-size: clamp(3.5rem, 10vw, 8rem); }
+.room-heading > p:not(.eyebrow) { margin-top: .85rem; color: #c7c3c3; }
 .room-level { display: inline-flex; gap: .55rem; align-items: center; flex-wrap: wrap; margin-top: 1rem; border: 1px solid #604b21; color: var(--primary); background: #242014; padding: .55rem .75rem; border-radius: 4px; font-size: .84rem; }
 .room-level span { color: #d4c7a4; font: 500 .72rem/1.1 var(--font-mono); }
 .room-layout { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(240px, .75fr); align-items: start; gap: 1rem; }

@@ -7,10 +7,13 @@ import { MotionConfig } from "framer-motion";
 import { useStore } from "@/store/useStore";
 import { ROOM_STORAGE_KEY, useCrewRoom } from "@/store/useCrewRoom";
 import { CartDrawer } from "./cart-drawer";
+import { CrewNotifications } from "./crew/crew-notifications";
 
 const menu = [
   { href: "/#tienda", label: "Tienda" },
-  { href: "/probador", label: "Probador Virtual", isNew: true },
+  { href: "/probador", label: "Probador Virtual" },
+  { href: "/crema-room", label: "CREMA ROOM", badge: "Club" },
+  { href: "/crew", label: "Crew & Stories", dot: true },
   { href: "/custom", label: "Custom & Dotaciones" },
   { href: "/#archivo", label: "Archivo" },
 ];
@@ -61,15 +64,16 @@ export function BetaShell({ children }: { children: ReactNode }) {
         <div className="wrap header-inner">
           <Brand />
           <nav className={`site-nav ${menuOpen ? "nav-open" : ""}`} id="menu-crema" aria-label="Navegación principal">
-            {menu.map(({ href, label, isNew }) => (
+            {menu.map(({ href, label, badge, dot }) => (
               <Link key={href} href={href} onClick={() => setMenuOpen(false)}>
-                {label}{isNew && <span className="nav-new">Nuevo</span>}
+                {label}{badge && <span className="nav-new">{badge}</span>}{dot && <span className="crew-nav-dot" aria-hidden="true" />}
               </Link>
             ))}
             <Link className="nav-admin mobile-admin" href="/admin" onClick={() => setMenuOpen(false)}>Demo Admin</Link>
           </nav>
           <div className="header-actions">
             <Link href="/admin" className="nav-admin desktop-admin">Demo Admin</Link>
+            <CrewNotifications />
             <button type="button" className="cart-trigger" aria-label={`Abrir carrito, ${quantity} unidades`} onClick={() => { setMenuOpen(false); setDrawer(true); }}>
               <ShoppingBag size={19} aria-hidden="true" /><span>{quantity}</span>
             </button>

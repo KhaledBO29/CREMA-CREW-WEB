@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { motion } from "framer-motion";
 import { Check, Clock3, Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
 import { formatCOP, productsById } from "@/data/mockCatalog";
@@ -48,7 +49,9 @@ function CartContent({ cart, reservationEndsAt, ready, close, setQuantity, start
         <section className="drawer-empty drawer-receipt" aria-live="polite">
           <Check size={38} /><h3>Compra simulada completada</h3>
           <p>Pedido {receipt.id} · {receipt.method}</p><strong>{formatCOP(receipt.total)}</strong>
-          <button className="button button-primary" onClick={close}>Seguir explorando</button>
+          {receipt.newPieces > 0 && <p>{receipt.newPieces === 1 ? "¡Una nueva pieza se añadió a tu CREMA ROOM!" : `¡${receipt.newPieces} nuevas piezas se añadieron a tu CREMA ROOM!`}</p>}
+          <Link href="/crema-room" className="button button-primary" onClick={close}>Ir a mi CREMA ROOM</Link>
+          <button className="button button-muted" onClick={close}>Seguir explorando</button>
         </section>
       ) : !cart.length ? (
         <section className="drawer-empty">

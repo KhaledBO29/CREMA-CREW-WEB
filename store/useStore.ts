@@ -34,7 +34,7 @@ type PersistedState = {
   roomAwards: RoomAwards;
 };
 type Result = { ok: true } | { ok: false; message: string };
-export type Receipt = { id: string; total: number; method: PaymentMethod };
+export type Receipt = { id: string; total: number; method: PaymentMethod; newPieces: number };
 type PaymentResult = { ok: true; receipt: Receipt } | { ok: false; message: string };
 
 type Store = PersistedState & {
@@ -176,10 +176,11 @@ export const useStore = create<Store>()(persist((set, get) => ({
       const stock = inventory[line.productId];
       inventory[line.productId] = { ...stock, [line.size]: (stock[line.size] ?? 0) - line.quantity };
     }
-    const receipt = { id: crypto.randomUUID().slice(0, 8).toUpperCase(), total: subtotalOf(cart) + shippingRates[zone], method };
     const roomAwards = { ...state.roomAwards };
     const acquiredAt = new Date().toISOString();
-    for (const { productId } of cart) roomAwards[productId] ??= acquiredAt;
+    const newPieces = new Set(cart.map(({ productId }) => productId).filter((id) => !roomAwards[id]));
+    for (const id of newPieces) roomAwards[id] = acquiredAt;
+    const receipt = { id: crypto.randomUUID().slice(0, 8).toUpperCase(), total: subtotalOf(cart) + shippingRates[zone], method, newPieces: newPieces.size };
     set({ inventory, cart: [], reservationEndsAt: null, roomAwards });
     useCrewRoom.getState().storeAwards(roomAwards);
     return { ok: true, receipt };

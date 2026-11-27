@@ -4,7 +4,7 @@ import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { Camera, ScanLine, ShoppingBag, X } from "lucide-react";
+import { ArrowUpRight, Bell, Camera, ScanLine, ShoppingBag, Sparkles, X } from "lucide-react";
 import { formatCOP, mockCatalog, sizes, type Product, type Size, type Stock } from "@/data/mockCatalog";
 import { availableStock, stockStatus, useStore } from "@/store/useStore";
 import { Modal } from "./modal";
@@ -131,6 +131,10 @@ export function Storefront() {
           <div className="photo-caption" aria-hidden="true"><span /> CREMA CREW · COLOMBIA</div>
         </div>
       </section>
+      <div className="wrap store-experiences">
+        <Link className="panel store-experience" href="/crema-room"><Sparkles size={21} /><span><strong>CREMA ROOM</strong><small>Viste tu avatar con las prendas que colecciones.</small></span><ArrowUpRight size={17} /></Link>
+        <Link className="panel store-experience" href="/crew"><Bell size={21} /><span><strong>Crew &amp; Stories</strong><small>Lee las historias y sigue el próximo drop.</small></span><ArrowUpRight size={17} /></Link>
+      </div>
       <section id="tienda" className="wrap catalog-section" aria-labelledby="tienda-titulo">
         <div className="section-heading">
           <div><p className="eyebrow">Tienda CREMA</p><h2 id="tienda-titulo">EL DROP<span>.</span></h2></div>
