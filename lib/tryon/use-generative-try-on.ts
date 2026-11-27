@@ -1,7 +1,31 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { TryOnQuota } from "./quota";
 
 type RequestKey = { photo: HTMLImageElement; productId: string; revision: number };
-type Generation = { key: RequestKey } & ({ source: string; error?: never } | { source?: never; error: string });
+type Generation = { key: RequestKey; source?: string; fallback?: boolean };
+
+export function useTryOnQuota() {
+  const [quota, setQuota] = useState<TryOnQuota>();
+  const requestId = useRef(0);
+  const refreshQuota = useCallback(async () => {
+    const id = ++requestId.current;
+    try {
+      const response = await fetch("/api/try-on/session", { cache: "no-store" });
+      if (!response.ok) return;
+      const current = await response.json() as TryOnQuota;
+      if (id === requestId.current) setQuota(current);
+    } catch { /* La composición local sigue disponible. */ }
+  }, []);
+  useEffect(() => {
+    void Promise.resolve().then(refreshQuota);
+    window.addEventListener("focus", refreshQuota);
+    return () => {
+      requestId.current += 1;
+      window.removeEventListener("focus", refreshQuota);
+    };
+  }, [refreshQuota]);
+  return { quota, refreshQuota };
+}
 
 async function preparePhoto(photo: HTMLImageElement) {
   const canvas = document.createElement("canvas");
@@ -20,47 +44,51 @@ async function preparePhoto(photo: HTMLImageElement) {
   });
 }
 
-export function useGenerativeTryOn(photo: HTMLImageElement | undefined, productId: string | undefined) {
+export function useGenerativeTryOn(
+  photo: HTMLImageElement | undefined, productId: string | undefined, remaining: number, refreshQuota: () => Promise<void>,
+) {
   const [generation, setGeneration] = useState<Generation | null>(null);
   const [revision, setRevision] = useState(0);
   const key = useMemo(() => photo && productId ? { photo, productId, revision } : null, [photo, productId, revision]);
   const active = generation?.key === key ? generation : null;
+  const remainingRef = useRef(remaining);
+  useEffect(() => { remainingRef.current = remaining; }, [remaining]);
 
   useEffect(() => {
-    if (!key) return;
+    if (!key || remainingRef.current === 0) return;
     const controller = new AbortController();
     let source: string | undefined;
+    let submitted = false;
 
     async function generate(request: RequestKey) {
       const form = new FormData();
       form.set("photo", await preparePhoto(request.photo), "foto.jpg");
       form.set("productId", request.productId);
+      if (controller.signal.aborted) return;
+      submitted = true;
       const response = await fetch("/api/try-on", { method: "POST", body: form, signal: controller.signal });
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(body?.message ?? "La generación no está disponible en este momento.");
-      }
+      if (!response.ok) throw new Error("Vista no disponible");
       const output = await response.blob();
       if (controller.signal.aborted) return;
       source = URL.createObjectURL(output);
       setGeneration({ key: request, source });
     }
 
-    void generate(key).catch((error: unknown) => {
-      if (!controller.signal.aborted) {
-        setGeneration({ key, error: error instanceof Error ? error.message : "No se pudo generar la imagen." });
-      }
+    void generate(key).catch(() => {
+      if (!controller.signal.aborted) setGeneration({ key, fallback: true });
+    }).finally(() => {
+      if (submitted) void refreshQuota();
     });
     return () => {
       controller.abort();
       if (source) URL.revokeObjectURL(source);
     };
-  }, [key]);
+  }, [key, refreshQuota]);
 
   return {
-    pending: Boolean(key && !active),
+    pending: Boolean(key && !active && remaining > 0),
     source: active?.source,
-    error: active?.error,
+    fallback: active?.fallback,
     retry: () => setRevision((value) => value + 1),
   };
 }

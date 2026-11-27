@@ -20,7 +20,7 @@ Abre http://localhost:3000. La beta no requiere credenciales. Si quieres que Wha
 3. Reserva el carrito, elige destino y simula un pago. La compra descuenta unidades del inventario local.
 4. Guarda una solicitud en **Custom & Dotaciones**. En **Demo Admin**, revisa la solicitud, ajusta inventario o cambia un producto a **SOLD OUT** para retirarlo del probador.
 
-El catálogo y los recursos gráficos se conectan desde `data/mockCatalog.ts`. El inventario, las reservas, el carrito y las solicitudes se guardan en `localStorage`. Los intentos se guardan en `sessionStorage`. La foto se procesa en el navegador y permanece en memoria durante el uso del probador. El checkout, las tarifas de envío y el precio del jersey agotado son de demostración.
+El catálogo y los recursos gráficos se conectan desde `data/mockCatalog.ts`. El inventario, las reservas, el carrito y las solicitudes se guardan en `localStorage`. El ajuste rápido procesa la foto en el navegador. El checkout, las tarifas de envío y el precio del jersey agotado son de demostración.
 
 ## Probar el acople con IA
 
@@ -36,7 +36,7 @@ Abre `/probador` y selecciona una prenda con stock. Usa la foto de modelo o una 
 
 El catálogo actual permite probar cabeza, torso y abrigo directamente. Para probar inferiores o accesorios de cuello y cintura en desarrollo, añade una referencia con stock, una capa frontal transparente y el campo `fit` correspondiente en `data/mockCatalog.ts`. Cuando el encuadre de la capa difiera del perfil base, usa `fit.artwork` para calibrar el anclaje y las proporciones de referencia de la imagen.
 
-Cada combinación de foto y prenda que se muestra consume una de las cinco pruebas de la sesión. **Re-acoplar con IA** recalcula el ajuste mostrado sin gastar otra prueba. Para comprobar el modo manual, prueba con una imagen sin persona o bloquea la descarga del modelo. El aviso indica si la detección fue completa, parcial o si se usó una posición inicial.
+El ajuste rápido y **Re-acoplar con IA** se pueden usar sin gastar pruebas. El servidor registra cada solicitud de generación que acepta. Para comprobar el ajuste manual, usa una imagen sin persona o bloquea la descarga del modelo.
 
 El servicio `services/bodyFitAI.ts` separa la detección, las reglas por prenda y el resultado que recibe el estudio. El canvas usa los puntos detectados para componer una capa 2D con perspectiva aproximada, transparencias y sombra. El resultado depende del ángulo de la foto y de la silueta de la imagen de la prenda. [Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker?tab=Web) · [Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker?tab=Web)
 
@@ -44,7 +44,9 @@ El servicio `services/bodyFitAI.ts` separa la detección, las reglas por prenda 
 
 ### Generación con IDM-VTON
 
-Configura `HF_TOKEN` en `.env.local` y reinicia Next.js. Selecciona **Hoodie Rosas Azul**, **Chaqueta Denim Patchwork** o **Sobrecamisa Mostaza**, usa la foto de prueba y marca **Activar IA de Hugging Face**. La casilla se conserva al cambiar de prenda con la misma foto. Una foto nueva requiere marcarla de nuevo. La vista local queda disponible durante la espera y puedes compararla con el resultado generativo.
+Configura `HF_TOKEN`, `TRYON_SESSION_SECRET` y `TRYON_ADMIN_KEY` en `.env.local` y reinicia Next.js. Selecciona una prenda de torso, usa la foto de prueba y pulsa **Generar vista** o activa **Generación automática al cambiar prenda**. El interruptor se conserva al cambiar de prenda con la misma foto. Una foto nueva requiere activarlo de nuevo. La vista local queda disponible durante la espera.
+
+El cliente tiene cinco solicitudes por sesión de navegador. En `/admin/acceso-probador`, el administrador inicia sesión con `TRYON_ADMIN_KEY` y genera sin tope en CREMA. La sesión usa una cookie firmada y los intentos se registran en el directorio temporal del servidor para esta beta de una instancia. Un despliegue distribuido requiere un contador compartido.
 
 Las cuatro fotos de CREMA están en el catálogo como referencias de prueba. La gorra se ajusta al rostro con MediaPipe. Los precios, las tallas y el stock de venta de estas cuatro referencias están pendientes de confirmación.
 

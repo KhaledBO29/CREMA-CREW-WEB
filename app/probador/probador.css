@@ -13,8 +13,14 @@
 .studio-preview-actions { display: flex; align-items: center; justify-content: space-between; gap: .7rem; flex-wrap: wrap; }
 .studio-generation { display: grid; gap: .55rem; padding: .8rem; border: 1px solid #4a4430; border-radius: 5px; background: #1b1912; }
 .studio-generation label { display: flex; align-items: center; min-height: 30px; gap: .55rem; font-weight: 700; font-size: .89rem; }
-.studio-generation input { accent-color: var(--primary); }
+.studio-generation input { appearance: none; flex: 0 0 2.45rem; width: 2.45rem; height: 1.36rem; padding: .14rem; border: 1px solid #766d60; border-radius: 999px; background: #393335; cursor: pointer; }
+.studio-generation input::before { content: ""; display: block; width: .96rem; height: .96rem; border-radius: 50%; background: #f5f0e5; }
+.studio-generation input:checked { background: var(--primary); border-color: var(--primary); }
+.studio-generation input:checked::before { transform: translateX(1.08rem); background: #25201a; }
+.studio-generation input:disabled { opacity: .55; cursor: not-allowed; }
 .studio-generation p:empty { display: none; }
+.studio-quota-limit { display: flex; flex-wrap: wrap; gap: .55rem; }
+.studio-quota-limit p { flex-basis: 100%; }
 .studio-controls { display: grid; gap: .7rem; }.studio-step { display: grid; gap: .6rem; }.studio-step h2 { display: flex; align-items: center; gap: .55rem; }.studio-step h2 span { color: var(--primary); font: 700 .75rem/1 var(--font-mono); }.studio-step p { color: #c5c5cb; font-size: .87rem; }.studio-step .size-picker { margin-block: .05rem .15rem; }
 .studio-actions { display: flex; flex-wrap: wrap; gap: .4rem; }.studio-actions button { flex: 1 1 auto; }.studio-actions button:last-child { flex: 1 0 100%; }
 .studio-selection { display: flex; align-items: center; gap: .5rem; }.studio-selection img { border: 1px solid #414148; background: #242428; border-radius: 3px; }.studio-selection div { display: grid; gap: .12rem; }.studio-selection strong { font-size: .87rem; }.studio-selection span { color: var(--primary); font: 650 .75rem/1.25 var(--font-mono); }

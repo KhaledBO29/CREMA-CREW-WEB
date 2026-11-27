@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Client, handle_file } from "@gradio/client";
+import type { NextRequest } from "next/server";
 import sharp from "sharp";
 import { mockCatalog } from "@/data/mockCatalog";
 import { supportsGenerativeTryOn } from "@/lib/tryon/generative";
 import { clearGarmentBackdrop } from "@/lib/tryon/garment-matte";
+import { claimTryOnAttempt, getTryOnQuota, getTryOnSession } from "@/lib/tryon/quota-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 150;
@@ -26,7 +28,9 @@ function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-export async function POST(request: Request) {
+const quickFit = "Ajuste rápido aplicado";
+
+export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
   if (origin && origin !== `http://${host}` && origin !== `https://${host}`) {
@@ -34,7 +38,10 @@ export async function POST(request: Request) {
   }
 
   const token = process.env.HF_TOKEN?.trim();
-  if (!token?.startsWith("hf_")) return errorResponse("El modo generativo no está configurado.", 503);
+  if (!token?.startsWith("hf_")) return errorResponse(quickFit, 503);
+  const session = getTryOnSession(request);
+  if (!session) return errorResponse(quickFit, 428);
+  if ((await getTryOnQuota(session)).remaining === 0) return errorResponse("Alcanzaste el límite de 5 pruebas.", 429);
 
   const contentType = request.headers.get("content-type");
   if (!contentType?.startsWith("multipart/form-data")) return errorResponse("Falta la foto.", 400);
@@ -74,6 +81,8 @@ export async function POST(request: Request) {
   try {
     const asset = await readFile(join(process.cwd(), "public", product.overlay));
     const garment = await prepareGarment(asset, product.overlayOutline);
+    if (signal.aborted) return errorResponse(quickFit, 504);
+    if (!await claimTryOnAttempt(session)) return errorResponse("Alcanzaste el límite de 5 pruebas.", 429);
 
     const connection = Client.connect(space, { token: token as `hf_${string}`, events: ["data", "status"] });
     const connected = await abortable<Client>(connection.then((ready) => {
@@ -102,17 +111,12 @@ export async function POST(request: Request) {
         if (value.type !== "data") continue;
         return await getResultImage(value.data, signal);
       }
-      return errorResponse("El modelo terminó sin entregar una imagen.", 502);
+      return errorResponse(quickFit, 502);
     } finally {
       if (signal.aborted) void job.cancel().catch(() => {});
     }
-  } catch (cause) {
-    if (signal.aborted) return errorResponse("El modelo tardó demasiado. Puedes reintentar o usar el ajuste local.", 504);
-    const message = cause instanceof Error ? cause.message : "";
-    if (/quota|rate.limit|zero.?gpu|resource exhausted/i.test(message)) {
-      return errorResponse("Hugging Face limitó las generaciones disponibles. Puedes seguir con el ajuste local.", 429);
-    }
-    return errorResponse("Hugging Face no pudo generar la imagen. Puedes seguir con el ajuste local.", 502);
+  } catch {
+    return errorResponse(quickFit, signal.aborted ? 504 : 502);
   } finally {
     client?.close();
   }
@@ -158,16 +162,16 @@ async function readBoundedBody(request: Request) {
 async function getResultImage(data: unknown, signal: AbortSignal) {
   const result: unknown = Array.isArray(data) ? data[0] : null;
   if (!result || typeof result !== "object" || !("url" in result) || typeof result.url !== "string") {
-    return errorResponse("El modelo terminó sin entregar una imagen.", 502);
+    return errorResponse(quickFit, 502);
   }
   const imageUrl = new URL(result.url, space);
   if (imageUrl.origin !== space || !/^\/(?:gradio_api\/)?file=/.test(imageUrl.pathname)) {
-    return errorResponse("El modelo no entregó un archivo válido.", 502);
+    return errorResponse(quickFit, 502);
   }
   const image = await fetch(imageUrl, { redirect: "error", signal, cache: "no-store" });
   const mime = image.headers.get("Content-Type")?.split(";")[0];
   if (!image.ok || !image.body || !mime || !["image/jpeg", "image/png", "image/webp"].includes(mime)) {
-    return errorResponse("No se pudo descargar el resultado del modelo.", 502);
+    return errorResponse(quickFit, 502);
   }
   return new Response(image.body, {
     headers: { "Content-Type": mime, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
