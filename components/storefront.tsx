@@ -17,12 +17,12 @@ export function ProductStatus({ stock }: { stock: Stock }) {
   return <span className={`stock-badge ${status.tone}`}><i aria-hidden="true" />{status.text}</span>;
 }
 
-export function ProductCard({ product, stock, open }: { product: Product; stock: Stock; open: () => void }) {
+export function ProductCard({ product, stock, open, anchor }: { product: Product; stock: Stock; open: () => void; anchor?: string }) {
   const [flipped, setFlipped] = useState(false);
   const isAvailable = product.previewOnly || stockStatus(stock).tone !== "out";
   const [front, back] = product.images;
   return (
-    <motion.article className="product-card" initial={{ opacity: 0.8, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>
+    <motion.article id={anchor} className="product-card" initial={{ opacity: 0.8, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>
       <div className={`product-visual catalog-${product.id}${product.previewOnly ? " product-visual-photo" : ""}`}>
         {back ? (
         <button type="button" className={`product-photos ${flipped ? "is-flipped" : ""}`} aria-label={`Alternar vista de ${product.name}`} aria-pressed={flipped} onClick={() => setFlipped(!flipped)}>
@@ -138,7 +138,7 @@ export function Storefront() {
             {filters.map((value) => <button type="button" key={value} className={value === filter ? "active" : ""} aria-pressed={value === filter} onClick={() => setFilter(value)}>{value}</button>)}
           </div>
         </div>
-        <div className="product-grid">{shown.map(({ product, stock }) => <ProductCard key={product.id} product={product} stock={stock} open={() => setSelected(product)} />)}</div>
+        <div className="product-grid">{shown.map(({ product, stock }) => <ProductCard key={product.id} anchor={`prenda-${product.id}`} product={product} stock={stock} open={() => setSelected(product)} />)}</div>
         {!shown.length && <p className="empty-state">No hay prendas para este filtro.</p>}
       </section>
       <section id="archivo" className="archive-section">
