@@ -1,6 +1,5 @@
-import type { GarmentKind } from "@/data/mockCatalog";
+import type { Fit } from "./fit";
 
-export type Fit = { x: number; y: number; scale: number; rotation: number; opacity: number };
 export type TryOnComposition = { photo: HTMLImageElement; garment?: HTMLImageElement };
 
 export interface TryOnService {
@@ -28,17 +27,12 @@ async function loadImage(source: string) {
   return image;
 }
 
-export function defaultFit(kind?: GarmentKind): Fit {
-  if (kind === "balaclava") return { x: 50, y: 23, scale: 32, rotation: 0, opacity: 96 };
-  return { x: 50, y: 62, scale: 77, rotation: 0, opacity: 96 };
-}
-
 export class CanvasTryOnService implements TryOnService {
   async loadPhoto(source: string): Promise<TryOnComposition> {
     const photo = await loadImage(source);
     const { naturalWidth: width, naturalHeight: height } = photo;
-    if (width < 160 || height < 160 || width / height < 0.45 || width / height > 1.6) {
-      throw new Error("Usa una foto vertical o cuadrada de al menos 160 × 160 px donde se vea el torso.");
+    if (width < 160 || height < 160) {
+      throw new Error("Usa una foto de al menos 160 × 160 px donde se vea la zona que quieres vestir.");
     }
     return { photo };
   }
@@ -59,12 +53,17 @@ export class CanvasTryOnService implements TryOnService {
     brush.drawImage(photo, 0, 0, width, height);
     if (!garment) return;
     const garmentWidth = width * fit.scale / 100;
-    const garmentHeight = garmentWidth * garment.naturalHeight / garment.naturalWidth;
+    const garmentHeight = garmentWidth * garment.naturalHeight / garment.naturalWidth * fit.stretch;
     brush.save();
     brush.translate(width * fit.x / 100, height * fit.y / 100);
     brush.rotate(fit.rotation * Math.PI / 180);
+    brush.transform(1, 0, fit.shear, 1, 0, 0);
     brush.globalAlpha = fit.opacity / 100;
-    brush.drawImage(garment, -garmentWidth / 2, -garmentHeight / 2, garmentWidth, garmentHeight);
+    brush.shadowColor = `rgba(9, 7, 6, ${fit.shadow})`;
+    brush.shadowBlur = Math.min(12, garmentWidth * .018);
+    brush.shadowOffsetX = garmentWidth * fit.shear * .10;
+    brush.shadowOffsetY = Math.min(5, garmentWidth * .008);
+    brush.drawImage(garment, -garmentWidth * fit.anchor.x, -garmentHeight * fit.anchor.y, garmentWidth, garmentHeight);
     brush.restore();
   }
 }

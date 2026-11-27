@@ -4,43 +4,86 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import Image from "next/image";
 import { Camera, ImagePlus, RotateCcw, ScanLine, ShoppingBag, Sparkles } from "lucide-react";
 import { formatCOP, mockCatalog, sizes, type Size } from "@/data/mockCatalog";
-import { CanvasTryOnService, defaultFit, validatePhoto, type Fit, type TryOnComposition } from "@/lib/tryon/try-on-service";
+import { clamp, fitLimits, type Fit, type ManualFitKey } from "@/lib/tryon/fit";
+import { CanvasTryOnService, validatePhoto, type TryOnComposition } from "@/lib/tryon/try-on-service";
+import { bodyFitAI, defaultFit, type BodyFitResult, type BodyFitStatus } from "@/services/bodyFitAI";
 import { availableStock, stockStatus, TRYON_LIMIT, useStore } from "@/store/useStore";
 
 const service = new CanvasTryOnService();
+const samplePhoto = "/media/crema-modelo.webp";
 
-const adjustments: { key: keyof Fit; label: string; min: number; max: number; suffix: string }[] = [
-  { key: "scale", label: "Tamaño", min: 15, max: 160, suffix: "%" },
-  { key: "x", label: "Posición horizontal", min: 0, max: 100, suffix: "%" },
-  { key: "y", label: "Posición vertical", min: 0, max: 100, suffix: "%" },
-  { key: "rotation", label: "Rotación", min: -45, max: 45, suffix: "°" },
-  { key: "opacity", label: "Opacidad", min: 15, max: 100, suffix: "%" },
+const adjustments: { key: ManualFitKey; label: string; suffix: string }[] = [
+  { key: "scale", label: "Tamaño", suffix: "%" },
+  { key: "x", label: "Posición horizontal", suffix: "%" },
+  { key: "y", label: "Posición vertical", suffix: "%" },
+  { key: "rotation", label: "Rotación", suffix: "°" },
+  { key: "opacity", label: "Opacidad", suffix: "%" },
 ];
 
-function clamp(value: number) {
-  return Math.round(Math.min(100, Math.max(0, value)));
-}
+const fitMessages: Record<BodyFitStatus, string> = {
+  "auto-fitted": "Prenda acoplada con IA. Puedes retocar el ajuste.",
+  "partial-pose": "Se reconoció parte de la postura. Retoca el ajuste si lo necesitas.",
+  "fallback-manual": "No se pudo completar el acople con IA. Puedes ajustar la posición inicial o reintentar.",
+  "no-subject-detected": "No se detectó una persona con claridad. Ajusta la prenda a mano o elige otra foto.",
+};
+
+type FitRequest = { photo: TryOnComposition; id: string; revision: number };
+type AppliedFit = FitRequest & { composition: TryOnComposition; result: BodyFitResult };
+type FitFailure = FitRequest & { message: string };
 
 export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
   const state = useStore();
   const [productId, setProductId] = useState(initialProduct);
-  const [size, setSize] = useState<Size | null>(null);
+  const [size, setSize] = useState<{ id: string; value: Size } | null>(null);
   const [photo, setPhoto] = useState<TryOnComposition | null>(null);
-  const [applied, setApplied] = useState<{ id: string; composition: TryOnComposition } | null>(null);
+  const [applied, setApplied] = useState<AppliedFit | null>(null);
+  const [failure, setFailure] = useState<FitFailure | null>(null);
+  const [revision, setRevision] = useState(0);
   const [fit, setFit] = useState<Fit>(() => defaultFit());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const gallery = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const lastApplied = useRef<AppliedFit | null>(null);
   const drag = useRef<{ pointer: number; clientX: number; clientY: number; x: number; y: number }>(null);
 
   const catalog = useMemo(() => mockCatalog.map((product) => ({ product, stock: availableStock(state, product) }))
     .filter(({ stock }) => stockStatus(stock).tone !== "out"), [state]);
   const selected = catalog.find(({ product }) => product.id === productId) ?? catalog[0];
-  const activeSize = size && selected && (selected.stock[size] ?? 0) > 0 ? size : null;
-  const activeComposition = applied && applied.id === selected?.product.id ? applied.composition : null;
+  const product = state.ready ? selected?.product : undefined;
+  const activeSize = size && selected?.product.id === size.id && (selected.stock[size.value] ?? 0) > 0 ? size.value : null;
+  const active = applied?.id === product?.id && applied?.photo === photo ? applied : null;
+  const activeComposition = active?.composition;
   const remaining = TRYON_LIMIT - state.attempts;
+  const fitError = failure?.id === product?.id && failure?.photo === photo && failure?.revision === revision
+    ? failure.message : "";
+  const fitting = Boolean(photo && product && !fitError && (active ? active.revision !== revision : remaining > 0));
+
+  useEffect(() => {
+    if (!photo || !product) return;
+    let cancelled = false;
+    const previous = lastApplied.current;
+    const sameComposition = previous?.photo === photo && previous.id === product.id;
+    if (!sameComposition && useStore.getState().attempts >= TRYON_LIMIT) return;
+
+    const request = { photo, id: product.id, revision };
+    const compositionPending = sameComposition ? Promise.resolve(previous.composition) : service.compose(photo, product.overlay);
+    void Promise.all([
+      compositionPending,
+      bodyFitAI.fit(photo.photo, product.fit, { retry: sameComposition && previous.revision !== revision }),
+    ]).then(([composition, result]) => {
+      if (cancelled || stockStatus(availableStock(useStore.getState(), product)).tone === "out") return;
+      if (!sameComposition && !useStore.getState().consumeAttempt()) return;
+      const next = { ...request, composition, result };
+      lastApplied.current = next;
+      setFit(result.fit);
+      setApplied(next);
+    }).catch(() => {
+      if (!cancelled) setFailure({ ...request, message: "No se pudo cargar la prenda. Inténtalo de nuevo." });
+    });
+    return () => { cancelled = true; };
+  }, [photo, product, revision]);
 
   useEffect(() => {
     const composition = activeComposition ?? photo;
@@ -48,6 +91,7 @@ export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
   }, [activeComposition, photo, fit]);
 
   async function selectPhoto(file?: File) {
+    if (!file && photo?.photo.src === new URL(samplePhoto, window.location.origin).href) return;
     setBusy(true);
     setError("");
     let objectUrl: string | undefined;
@@ -56,7 +100,7 @@ export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
         await validatePhoto(file);
         objectUrl = URL.createObjectURL(file);
       }
-      const nextPhoto = await service.loadPhoto(objectUrl ?? "/media/crema-modelo.webp");
+      const nextPhoto = await service.loadPhoto(objectUrl ?? samplePhoto);
       setPhoto(nextPhoto);
       setApplied(null);
     } catch (cause) {
@@ -67,32 +111,8 @@ export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
     }
   }
 
-  async function applyGarment() {
-    if (!photo || !selected) return;
-    setBusy(true);
-    setError("");
-    try {
-      const current = selected.product;
-      const composition = await service.compose(photo, current.overlay);
-      if (stockStatus(availableStock(useStore.getState(), current)).tone === "out") {
-        setError("Esta referencia se agotó. Elige otra prenda.");
-        return;
-      }
-      if (!useStore.getState().consumeAttempt()) {
-        setError("Ya usaste las cinco pruebas de esta sesión.");
-        return;
-      }
-      setFit(defaultFit(current.kind));
-      setApplied({ id: current.id, composition });
-    } catch {
-      setError("No se pudo cargar la prenda. Inténtalo de nuevo.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function startDrag(event: PointerEvent<HTMLCanvasElement>) {
-    if (!activeComposition) return;
+    if (!activeComposition || fitting || !event.isPrimary || event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { pointer: event.pointerId, clientX: event.clientX, clientY: event.clientY, x: fit.x, y: fit.y };
   }
@@ -103,8 +123,8 @@ export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
     const bounds = event.currentTarget.getBoundingClientRect();
     setFit((current) => ({
       ...current,
-      x: clamp(start.x + 100 * (event.clientX - start.clientX) / bounds.width),
-      y: clamp(start.y + 100 * (event.clientY - start.clientY) / bounds.height),
+      x: Math.round(clamp(start.x + 100 * (event.clientX - start.clientX) / bounds.width, ...fitLimits.x)),
+      y: Math.round(clamp(start.y + 100 * (event.clientY - start.clientY) / bounds.height, ...fitLimits.y)),
     }));
   }
 
@@ -113,13 +133,13 @@ export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
       <div className="page-heading">
         <p className="eyebrow">Probador virtual · Beta</p>
         <h1 id="tryon-heading">PÓNTELA<span>.</span></h1>
-        <p>Sube una foto y ajusta la prenda sobre ella. La composición se hace en tu dispositivo.</p>
+        <p>Sube una foto para acoplar la prenda automáticamente. La foto se procesa en tu dispositivo.</p>
       </div>
       <div className="tryon-grid">
         <section className="studio-view" aria-label="Vista previa del probador">
           <div className="studio-view-top"><span><ScanLine size={17} /> Vista previa</span><strong aria-live="polite">{remaining}/{TRYON_LIMIT} pruebas gratuitas disponibles</strong></div>
           <div className="studio-canvas">
-            {!photo && <div className="studio-empty"><Camera size={43} strokeWidth={1.25} /><strong>Tu foto aparece aquí</strong><span>Usa una foto de frente con el torso visible.</span></div>}
+            {!photo && <div className="studio-empty"><Camera size={43} strokeWidth={1.25} /><strong>Tu foto aparece aquí</strong><span>Usa una foto nítida con la zona que quieres vestir visible.</span></div>}
             <canvas
               ref={canvas}
               hidden={!photo}
@@ -157,19 +177,23 @@ export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
             {state.ready && selected ? (
               <>
                 <label className="field"><span>Prenda con stock</span>
-                  <select value={selected.product.id} disabled={busy} onChange={(event) => { setProductId(event.target.value); setApplied(null); setSize(null); setError(""); }}>
+                  <select value={selected.product.id} disabled={busy || (remaining === 0 && !!active)} onChange={(event) => { setProductId(event.target.value); setSize(null); setError(""); }}>
                     {catalog.map(({ product }) => <option key={product.id} value={product.id}>{product.name}</option>)}
                   </select>
                 </label>
                 <div className="studio-selection"><Image src={selected.product.overlay} alt="" width={61} height={56} unoptimized /><div><strong>{selected.product.collection}</strong><span>{formatCOP(selected.product.price)}</span></div></div>
-                <button type="button" className="button button-primary full" disabled={busy || !photo || remaining === 0 || !!activeComposition} onClick={() => { void applyGarment(); }}><Sparkles size={16} />{activeComposition ? "Prenda aplicada" : "Aplicar prenda"}</button>
-                {remaining === 0 && !activeComposition && <p className="notice">Usaste las cinco pruebas gratuitas de esta sesión.</p>}
-                {activeComposition && <div className="fit-controls">
-                  <button type="button" className="button button-muted fit-reset" onClick={() => setFit(defaultFit(selected.product.kind))}><RotateCcw size={14} /> Restablecer ajuste</button>
-                  {adjustments.map(({ key, label, min, max, suffix }) => (
+                <div className="fit-feedback" role="status" aria-atomic="true" data-fit-state={fitting ? "fitting" : active?.result.status}>
+                  {fitting ? "Acoplando prenda con IA…" : fitError || (
+                    active ? fitMessages[active.result.status] : remaining === 0 ? "Usaste las cinco pruebas gratuitas de esta sesión." : "Elige una foto para comenzar."
+                  )}
+                </div>
+                {(active || fitError) && <button type="button" className="button button-outline full" disabled={busy || fitting} onClick={() => setRevision((value) => value + 1)}><Sparkles size={16} /> Re-acoplar con IA</button>}
+                {active && <div className="fit-controls">
+                  <button type="button" className="button button-muted fit-reset" disabled={fitting} onClick={() => setFit(active.result.fit)}><RotateCcw size={14} /> Restablecer ajuste</button>
+                  {adjustments.map(({ key, label, suffix }) => (
                     <label key={key} htmlFor={`fit-${key}`}>
                       <span>{label}<span className="fit-value" aria-hidden="true">{fit[key]}{suffix}</span></span>
-                      <input id={`fit-${key}`} type="range" min={min} max={max} value={fit[key]} aria-valuetext={`${fit[key]}${suffix}`} onChange={(event) => setFit({ ...fit, [key]: event.currentTarget.valueAsNumber })} />
+                      <input id={`fit-${key}`} type="range" min={fitLimits[key][0]} max={fitLimits[key][1]} value={fit[key]} disabled={fitting} aria-valuetext={`${fit[key]}${suffix}`} onChange={(event) => setFit({ ...fit, [key]: event.currentTarget.valueAsNumber })} />
                     </label>
                   ))}
                 </div>}
@@ -179,9 +203,9 @@ export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
           <section className="panel studio-step">
             <h2><span>03</span> Escoge tu talla</h2>
             <div className="size-picker" aria-label="Tallas disponibles">
-              {state.ready && selected && sizes.filter((value) => (selected.stock[value] ?? 0) > 0).map((value) => <button type="button" key={value} aria-pressed={value === activeSize} onClick={() => { setSize(value); setError(""); }}>{value}</button>)}
+              {state.ready && selected && sizes.filter((value) => (selected.stock[value] ?? 0) > 0).map((value) => <button type="button" key={value} aria-pressed={value === activeSize} onClick={() => { setSize({ id: selected.product.id, value }); setError(""); }}>{value}</button>)}
             </div>
-            <button type="button" className="button button-primary full" disabled={!activeComposition || !activeSize} onClick={() => {
+            <button type="button" className="button button-primary full" disabled={!activeComposition || !activeSize || busy || fitting} onClick={() => {
               if (!selected || !activeSize) return;
               const result = useStore.getState().addItem(selected.product.id, activeSize);
               setError(result.ok ? "" : result.message);
