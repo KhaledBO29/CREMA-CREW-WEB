@@ -8,6 +8,16 @@ const bodyPatterns = {
   jacket: { color: "#415364", width: 224, y: 106, height: 103 },
 } as const;
 
+function GarmentImage({ product, x, y, width, height }: { product: Product; x: number; y: number; width: number; height: number }) {
+  const id = useId();
+  return <>
+    {product.overlayOutline && <clipPath id={id}><path d={product.localOverlayOutline ?? product.overlayOutline}
+      transform={`translate(${x} ${y}) scale(${width / 1000} ${height / 1000})`} /></clipPath>}
+    <image href={product.roomAsset2D.src} x={x} y={y} width={width} height={height} preserveAspectRatio="none"
+      clipPath={product.overlayOutline ? `url(#${id})` : undefined} />
+  </>;
+}
+
 export function AvatarTorso({ petite, skin, product }: { petite: boolean; skin: string; product?: Product }) {
   const mask = useId();
   const style = product?.fit.style;
@@ -25,8 +35,11 @@ export function AvatarTorso({ petite, skin, product }: { petite: boolean; skin: 
     <path d={shape} fill={product ? pattern.color : "#575261"} stroke="#22202a" strokeWidth="2.8" strokeLinejoin="round" />
     {product ? <>
       <clipPath id={mask}><path d={shape} /></clipPath>
-      <image href={product.roomAsset2D.src} x={-pattern.width / 2} y={pattern.y} width={pattern.width} height={pattern.height}
-        preserveAspectRatio="none" clipPath={`url(#${mask})`} />
+      {product.overlayOutline ? <g clipPath={`url(#${mask})`}>
+        <GarmentImage product={product} x={-pattern.width / 2} width={pattern.width} height={pattern.height * 1.3}
+          y={122 - (product.fit.artwork?.anchor?.y ?? .18) * pattern.height * 1.3} />
+      </g> : <image href={product.roomAsset2D.src} x={-pattern.width / 2} y={pattern.y} width={pattern.width} height={pattern.height}
+        preserveAspectRatio="none" clipPath={`url(#${mask})`} />}
       <path d={shape} fill="none" stroke="#201e24" strokeWidth="1.65" strokeLinejoin="round" />
     </> : <path d="M-16 155h32m-19 6h6" stroke="#bdb1aa" strokeWidth="2" />}
   </g>;
@@ -34,6 +47,13 @@ export function AvatarTorso({ petite, skin, product }: { petite: boolean; skin: 
 
 export function AvatarHeadwear({ product }: { product: Product }) {
   const cap = product.fit.style === "cap";
-  return <image href={product.roomAsset2D.src} x={cap ? -55 : -101} y={cap ? 10 : 28} width={cap ? 110 : 202} height={cap ? 54 : 127}
+  if (cap) return <g data-head-garment={product.id}><GarmentImage product={product} x={-65} y={10} width={108} height={54} /></g>;
+  return <image href={product.roomAsset2D.src} x={-101} y={28} width={202} height={127}
     preserveAspectRatio="none" data-head-garment={product.id} />;
+}
+
+export function AvatarLegwear({ product, petite }: { product: Product; petite: boolean }) {
+  const width = petite ? 81 : 91;
+  return <image href={product.roomAsset2D.src} x={-width / 2} y={188} width={width} height={86}
+    preserveAspectRatio="none" data-leg-garment={product.id} />;
 }

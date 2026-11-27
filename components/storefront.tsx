@@ -34,7 +34,7 @@ export function ProductCard({ product, stock, open, anchor }: { product: Product
             <Image src={front} alt="" fill sizes="(min-width: 950px) 30vw, (min-width: 550px) 47vw, 95vw" unoptimized />
           </button>
         )}
-        <div className="visual-labels">{product.previewOnly ? <span className="kind-badge">Prueba virtual</span> : <><ProductStatus stock={stock} /><span className="kind-badge">{product.type}</span></>}</div>
+        <div className="visual-labels">{product.previewOnly ? <span className="kind-badge">Prueba virtual</span> : <><ProductStatus stock={stock} /><span className="kind-badge">{product.demoPrice ? "Precio demo" : product.type}</span></>}</div>
       </div>
       <div className="product-info">
         <p className="product-category">{product.collection}</p>
@@ -70,13 +70,13 @@ function ProductDetail({ product, stock, close }: { product: Product; stock: Sto
           <Link className="button button-primary full" href={`/probador?prenda=${product.id}`}><ScanLine size={16} /> Probar en mí</Link>
         ) : <>
         <strong className="product-price">{formatCOP(product.price)}</strong>
-        <p className="product-fabric">{product.fabric}</p>
+        <p className="product-fabric">{[product.fabric, product.demoPrice ? "Precio e inventario de demostración" : ""].filter(Boolean).join(" · ")}</p>
         <div className="size-picker" aria-label="Seleccionar talla">
           {sizes.filter((value) => value in stock).map((value) => (
             <button type="button" key={value} aria-pressed={activeSize === value} disabled={(stock[value] ?? 0) === 0} onClick={() => { setSize(value); setError(""); }}>{value}</button>
           ))}
         </div>
-        <details className="size-guide">
+        {Object.keys(product.measurements).length > 0 && <details className="size-guide">
           <summary>Guía de tallas · cm</summary>
           <table><thead><tr><th>Talla</th><th>Ancho</th><th>Largo</th></tr></thead><tbody>
             {sizes.flatMap((value) => {
@@ -84,7 +84,7 @@ function ProductDetail({ product, stock, close }: { product: Product; stock: Sto
               return measure ? [<tr key={value}><th>{value}</th><td>{measure[0]}</td><td>{measure[1]}</td></tr>] : [];
             })}
           </tbody></table>
-        </details>
+        </details>}
         {error && <p role="alert" className="form-error">{error}</p>}
         <button type="button" className="button button-primary full" disabled={!activeSize} onClick={() => {
           if (!activeSize) return;

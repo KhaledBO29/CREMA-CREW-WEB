@@ -43,6 +43,7 @@ type Store = PersistedState & {
   setDrawer: (open: boolean) => void;
   setQuantity: (productId: string, size: Size, quantity: number) => Result;
   addItem: (productId: string, size: Size) => Result;
+  addItems: (lines: readonly CartLine[]) => Result;
   startReservation: () => Result;
   expireReservation: () => boolean;
   pay: (zone: ShippingZone, method: PaymentMethod) => PaymentResult;
@@ -57,6 +58,18 @@ const fail = (message: string) => ({ ok: false, message }) as const;
 
 function sameLine(line: CartLine, productId: string, size: Size) {
   return line.productId === productId && line.size === size;
+}
+
+function validateLine(state: PersistedState, cart: CartLine[], productId: string, size: Size, quantity: number): Result {
+  const product = productsById[productId];
+  if (!product || !Number.isInteger(quantity) || quantity < 0) return fail("La cantidad no es válida.");
+  if (product.previewOnly && quantity > 0) return fail(`${product.name} está disponible para prueba virtual.`);
+  const stock = state.soldOut.includes(productId) ? 0 : state.inventory[productId]?.[size] ?? 0;
+  if (quantity > stock) return fail(`No quedan suficientes unidades de ${product.name} en talla ${size}.`);
+  const otherSizes = cart.filter((line) => line.productId === productId && line.size !== size)
+    .reduce((sum, line) => sum + line.quantity, 0);
+  if (product.type === "DROP" && quantity + otherSizes > 2) return fail(`Máximo 2 unidades de ${product.name} por drop.`);
+  return success;
 }
 
 function expire(state: PersistedState, now: number): Partial<PersistedState> | undefined {
@@ -111,16 +124,10 @@ export const useStore = create<Store>()(persist((set, get) => ({
   setQuantity: (productId, size, quantity) => {
     get().expireReservation();
     const state = get();
-    const product = productsById[productId];
-    if (!product || !Number.isInteger(quantity) || quantity < 0) return fail("La cantidad no es válida.");
-    if (product.previewOnly && quantity > 0) return fail("Esta referencia está disponible para prueba virtual.");
+    const result = validateLine(state, state.cart, productId, size, quantity);
+    if (!result.ok) return result;
 
     const otherLines = state.cart.filter((line) => !sameLine(line, productId, size));
-    const otherSizes = otherLines.filter((line) => line.productId === productId)
-      .reduce((sum, line) => sum + line.quantity, 0);
-    const stock = state.soldOut.includes(productId) ? 0 : state.inventory[productId]?.[size] ?? 0;
-    if (quantity > stock) return fail("No quedan suficientes unidades de esa talla.");
-    if (product.type === "DROP" && quantity + otherSizes > 2) return fail("Máximo 2 unidades por referencia de drop.");
 
     const cart = quantity ? [...otherLines, { productId, size, quantity }] : otherLines;
     set({ cart, reservationEndsAt: cart.length ? state.reservationEndsAt : null });
@@ -133,6 +140,25 @@ export const useStore = create<Store>()(persist((set, get) => ({
     const result = get().setQuantity(productId, size, current + 1);
     if (result.ok) set({ drawerOpen: true });
     return result;
+  },
+
+  addItems: (lines) => {
+    get().expireReservation();
+    const state = get();
+    if (!lines.length) return fail("Selecciona al menos una prenda.");
+    const cart = [...state.cart];
+    for (const line of lines) {
+      if (!Number.isInteger(line.quantity) || line.quantity < 1) return fail("La cantidad no es válida.");
+      const index = cart.findIndex((entry) => sameLine(entry, line.productId, line.size));
+      const quantity = line.quantity + (cart[index]?.quantity ?? 0);
+      const result = validateLine(state, cart, line.productId, line.size, quantity);
+      if (!result.ok) return result;
+      const updated = { ...line, quantity };
+      if (index < 0) cart.push(updated);
+      else cart[index] = updated;
+    }
+    set({ cart, drawerOpen: true });
+    return success;
   },
 
   startReservation: () => {
@@ -201,6 +227,15 @@ export const useStore = create<Store>()(persist((set, get) => ({
   name: "crema-commercial-beta-v1",
   storage: createJSONStorage(() => localStorage),
   skipHydration: true,
+  merge: (saved, current) => {
+    const previous = saved as Partial<PersistedState> | undefined;
+    const storedInventory = previous?.inventory ?? {};
+    const mergedInventory = Object.fromEntries(Object.entries(inventory).map(([id, initial]) => {
+      const stock = storedInventory[id];
+      return [id, stock && Object.keys(stock).length ? stock : initial];
+    }));
+    return { ...current, ...previous, inventory: mergedInventory };
+  },
   partialize: ({ inventory, soldOut, cart, reservationEndsAt, quotes, roomAwards }) => (
     { inventory, soldOut, cart, reservationEndsAt, quotes, roomAwards }
   ),
