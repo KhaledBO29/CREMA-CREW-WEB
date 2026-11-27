@@ -1,6 +1,6 @@
 # CREMA-CREW-WEB
 
-Fundación de la tienda de ropa urbana CREMA CREW. La ruta inicial carga el tema de la marca. La tienda, el probador y el panel pertenecen a las siguientes fases.
+Beta comercial de CREMA ®. Incluye vitrina de drops, probador sobre foto, cotizaciones, carrito con reserva y panel de inventario.
 
 ## Desarrollo local
 
@@ -11,15 +11,37 @@ npm ci
 npm run dev
 ```
 
-Abre http://localhost:3000. El acento se configura con `--primary` y `--primary-foreground` en `app/globals.css`.
+Abre http://localhost:3000. La beta no requiere credenciales. Si quieres que WhatsApp abra un chat directo, copia `.env.example` a `.env.local` y configura `NEXT_PUBLIC_WHATSAPP_NUMBER` con el número comercial en formato internacional. Sin ese valor, WhatsApp permite elegir el contacto.
+
+## Demostración
+
+1. En la tienda, abre un detalle, revisa la guía de tallas y elige **Probar en mí** desde una tarjeta disponible.
+2. En el probador, usa la foto de modelo y pulsa **Aplicar prenda**. Ajusta tamaño, posición, rotación y opacidad. Elige talla y agrega al carrito.
+3. Reserva el carrito, elige destino y simula un pago. La compra descuenta unidades del inventario local.
+4. Guarda una solicitud en **Custom & Dotaciones**. En **Demo Admin**, revisa la solicitud, ajusta inventario o cambia un producto a **SOLD OUT** para retirarlo del probador.
+
+El catálogo y los recursos gráficos se conectan desde `data/mockCatalog.ts`. El inventario, las reservas, el carrito y las solicitudes se guardan en `localStorage`. Los intentos se guardan en `sessionStorage`. La foto se procesa en el navegador y permanece en memoria durante el uso del probador. El checkout, las tarifas de envío y el precio del jersey agotado son de demostración.
+
+## Despliegue
+
+El proyecto usa el preset estándar **Next.js** en Vercel. Importa la rama de integración y ejecuta el build con `npm run build`. La variable de WhatsApp es opcional. El panel es una demo local de inventario y no usa autenticación.
 
 ```text
 app/
-  globals.css
-  layout.tsx
+  admin/
+  custom/
+  probador/
   page.tsx
+components/
+data/
+  mockCatalog.ts
 lib/
-  utils.ts
+  tryon/
+public/
+  catalog/
+  media/
+store/
+  useStore.ts
 supabase/
   schema.sql
   seed.sql
@@ -29,7 +51,9 @@ components.json
 package.json
 ```
 
-## Base de datos de desarrollo
+## Base de datos para la integración con Supabase
+
+La beta usa el inventario de demostración. Estos scripts preparan el esquema para la integración posterior.
 
 1. En el editor SQL de un proyecto Supabase de desarrollo, ejecuta `supabase/schema.sql` una vez con el rol propietario. El script requiere Supabase Auth y Supabase Cron con soporte para intervalos en segundos.
 2. Ejecuta `supabase/seed.sql` para cargar cuatro referencias comprables con stock, una agotada y una de cotización. Los precios del catálogo de ejemplo están en COP y las imágenes son marcadores de posición.
