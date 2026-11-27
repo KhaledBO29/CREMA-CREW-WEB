@@ -141,3 +141,4 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 .product-visual-photo { background: #f7f7f7; }
 .product-visual-photo .product-photos img { padding: 0; filter: none; }
+.product-card[id] { scroll-margin-top: 95px; }

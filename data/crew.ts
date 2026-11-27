@@ -13,5 +13,5 @@ export const crewStories = [
 ];
 
 export function productStoryLink(id: string) {
-  return `/?prenda=${encodeURIComponent(id)}#tienda`;
+  return `/#prenda-${encodeURIComponent(id)}`;
 }
