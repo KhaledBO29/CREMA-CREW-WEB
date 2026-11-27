@@ -122,6 +122,7 @@ flowchart LR
 ## CREMA ROOM y Crew & Stories
 
 - Abre `/crema-room`, alterna entre Street Studio Boy y CREMA Loft Girl y personaliza el avatar. Selecciona una pieza del perchero para equiparla.
+- Muévete con **← / →** y pulsa **E** junto al PC para pedir el aviso de la próxima colección o junto al armario para vestir las prendas desbloqueadas. En móvil puedes usar los botones debajo del cuarto.
 - Usa el selector **Simular progreso de compras (Demo)** para ver 0, 3 o 6 piezas sin alterar tu colección.
 - Completa una compra simulada desde la tienda para desbloquear su pieza de forma persistente y recibir un aviso. Una segunda compra de la misma referencia conserva la fecha de desbloqueo original.
 - En `/crew`, abre las historias, activa el recordatorio del próximo drop y únete a la lista VIP. Las alertas de la beta aparecen en la campana de la tienda. Desde la colección también puedes seguir el stock de una prenda.

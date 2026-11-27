@@ -4,11 +4,13 @@ import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, Bell, Camera, Check, LockKeyhole, Shirt, Sparkles } from "lucide-react";
-import { mockCatalog, productsById, type Product } from "@/data/mockCatalog";
+import { mockCatalog, type Product } from "@/data/mockCatalog";
 import { productStoryLink } from "@/data/crew";
 import { useCrewRoom, type Avatar, type RoomSlot } from "@/store/useCrewRoom";
 import { availableStock, stockStatus, useStore } from "@/store/useStore";
-import { RoomAvatar, RoomScene } from "./room-art";
+import { RoomWalkStage } from "./room-walk-stage";
+import { RoomStations } from "./room-stations";
+import type { RoomStation } from "./use-room-walk";
 
 const styles = [
   { id: "boy", label: "Chico", name: "Street Studio Boy" },
@@ -43,6 +45,7 @@ export function CremaRoom({ initialItem }: { initialItem?: string }) {
   const [demo, setDemo] = useState<"off" | "0" | "3" | "6">("off");
   const [demoEquipped, setDemoEquipped] = useState<Partial<Record<RoomSlot, string>>>({});
   const [selectedId, setSelectedId] = useState(initialItem);
+  const [station, setStation] = useState<RoomStation | null>(null);
   const simulated = demo !== "off";
   const unlocked = simulated ? roomCatalog.slice(0, Number(demo)) : roomCatalog.filter((product) => room.unlocked[product.id]);
   const equipped = simulated ? demoEquipped : room.equipped;
@@ -69,7 +72,7 @@ export function CremaRoom({ initialItem }: { initialItem?: string }) {
     <div className="room-layout">
       <section className="room-stage panel" aria-labelledby="room-stage-title">
         <header className="room-stage-header">
-          <div><h2 id="room-stage-title">{styles.find(({ id }) => id === room.room)?.name}</h2><p>Elige una pieza del perchero para vestir tu avatar.</p></div>
+          <div><h2 id="room-stage-title">{styles.find(({ id }) => id === room.room)?.name}</h2><p>Muévete con ← → y pulsa E junto al PC o al armario.</p></div>
           <label className="field room-demo"><span id="room-demo-label">Simular progreso de compras (Demo)</span>
             <select aria-labelledby="room-demo-label" value={demo} onChange={(event) => {
               setDemo(event.target.value as typeof demo);
@@ -81,17 +84,8 @@ export function CremaRoom({ initialItem }: { initialItem?: string }) {
             </select>
           </label>
         </header>
-        <div className="room-scene" data-room={room.room}>
-          <RoomScene room={room.room} />
-          <RoomAvatar avatar={room.avatar} body={productsById[equipped.body ?? ""]} head={productsById[equipped.head ?? ""]} />
-          <div className="room-rack" aria-label="Perchero de prendas desbloqueadas">
-            {unlocked.map((product) => <button key={product.id} type="button" title={product.name} aria-label={`Equipar ${product.name}`}
-              aria-pressed={equipped[product.roomAsset2D.slot] === product.id} onClick={() => selectItem(product)}>
-              <Image src={product.roomAsset2D.src} alt="" fill sizes="(max-width: 730px) 12vw, 85px" unoptimized />
-            </button>)}
-            {!unlocked.length && <span>Tu perchero está vacío</span>}
-          </div>
-        </div>
+        <RoomWalkStage room={room.room} avatar={room.avatar} unlocked={unlocked} equipped={equipped}
+          blocked={station !== null} onOpenStation={setStation} onEquip={selectItem} />
         {selected ? (
           <article className="room-item-detail" aria-live="polite">
             <div><p className="eyebrow">{selected.type === "DROP" ? "Edición limitada · Drop CREMA" : "Colección CREMA"}</p><h3>{selected.name}</h3>
@@ -154,5 +148,7 @@ export function CremaRoom({ initialItem }: { initialItem?: string }) {
         })}
       </div>
     </section>
+    <RoomStations station={station} onClose={() => setStation(null)} unlocked={unlocked}
+      equipped={equipped} simulated={simulated} onEquip={selectItem} />
   </section>;
 }
