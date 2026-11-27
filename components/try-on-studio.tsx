@@ -166,7 +166,12 @@ export function TryOnStudio({ initialProduct }: { initialProduct?: string }) {
                 {remaining === 0 && !activeComposition && <p className="notice">Usaste las cinco pruebas gratuitas de esta sesión.</p>}
                 {activeComposition && <div className="fit-controls">
                   <button type="button" className="button button-muted fit-reset" onClick={() => setFit(defaultFit(selected.product.kind))}><RotateCcw size={14} /> Restablecer ajuste</button>
-                  {adjustments.map(({ key, label, min, max, suffix }) => <label key={key}><span>{label}<output>{fit[key]}{suffix}</output></span><input type="range" min={min} max={max} value={fit[key]} onChange={(event) => setFit({ ...fit, [key]: Number(event.target.value) })} /></label>)}
+                  {adjustments.map(({ key, label, min, max, suffix }) => (
+                    <label key={key} htmlFor={`fit-${key}`}>
+                      <span>{label}<span className="fit-value" aria-hidden="true">{fit[key]}{suffix}</span></span>
+                      <input id={`fit-${key}`} type="range" min={min} max={max} value={fit[key]} aria-valuetext={`${fit[key]}${suffix}`} onChange={(event) => setFit({ ...fit, [key]: event.currentTarget.valueAsNumber })} />
+                    </label>
+                  ))}
                 </div>}
               </>
             ) : <p>{state.ready ? "No hay prendas disponibles para probar." : "Cargando inventario…"}</p>}
