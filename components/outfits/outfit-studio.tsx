@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { Camera, ImagePlus, RotateCcw, Save, ScanLine } from "lucide-react";
 import { mockCatalog, productsById, type Product } from "@/data/mockCatalog";
@@ -9,6 +10,8 @@ import { availableStock, stockStatus, useStore } from "@/store/useStore";
 import { clamp, fitLimits, type Fit, type ManualFitKey } from "@/lib/tryon/fit";
 import { CanvasTryOnService, validatePhoto, type TryOnComposition, type TryOnLayer } from "@/lib/tryon/try-on-service";
 import { outfitSlots, saveOutfit, savePreview, type OutfitPieces, type OutfitSlot } from "@/lib/tryon/outfit-storage";
+import { MAX_CLIENT_TRYON_ATTEMPTS } from "@/lib/tryon/quota";
+import { useGenerativeTryOn, useTryOnQuota } from "@/lib/tryon/use-generative-try-on";
 import { BodyCamera } from "./body-camera";
 import { OutfitLinks } from "./outfit-links";
 
@@ -38,7 +41,7 @@ function belongs(product: Product, slot: OutfitSlot) {
   return category === "UPPER_BODY" || category === "OUTERWEAR";
 }
 
-export function OutfitStudio() {
+export function OutfitStudio({ generativeAvailable }: { generativeAvailable: boolean }) {
   const commerce = useStore();
   const [photo, setPhoto] = useState<TryOnComposition | null>(null);
   const [pieces, setPieces] = useState<OutfitPieces>({});
@@ -51,6 +54,10 @@ export function OutfitStudio() {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [name, setName] = useState("");
+  const [consentPhoto, setConsentPhoto] = useState<HTMLImageElement | null>(null);
+  const [manualRequest, setManualRequest] = useState<{ photo: HTMLImageElement; idsKey: string } | null>(null);
+  const [localPreviewSource, setLocalPreviewSource] = useState<string | null>(null);
+  const { quota, refreshQuota } = useTryOnQuota();
   const gallery = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const lastFrame = useRef<Frame | null>(null);
@@ -59,9 +66,24 @@ export function OutfitStudio() {
     product.previewOnly || stockStatus(availableStock(commerce, product)).tone !== "out"), [commerce]);
   const activeFrame = frame?.photo === photo && frame?.pieces === pieces && frame.revision === revision ? frame : null;
   const selected = ordering.filter((slot) => pieces[slot]);
+  const selectedIds = ordering.flatMap((slot) => pieces[slot] ? [pieces[slot] as string] : []);
+  const idsKey = selectedIds.join("|");
   const adjusting = activeFrame?.layers[activeSlot];
   const fitting = Boolean(photo && selected.length && !activeFrame);
   const missingLegs = activeFrame?.layers.legs && activeFrame.layers.legs.status !== "auto-fitted";
+  const isAdmin = quota?.role === "ADMIN";
+  const remaining = quota?.role === "CLIENTE" ? quota.remaining : Infinity;
+  const atLimit = remaining === 0;
+  const optedIn = Boolean(photo && consentPhoto === photo.photo);
+  const manuallyRequested = Boolean(photo && manualRequest?.photo === photo.photo && manualRequest.idsKey === idsKey);
+  const shouldGenerate = Boolean(generativeAvailable && activeFrame && selectedIds.length && (optedIn || manuallyRequested));
+  const generation = useGenerativeTryOn(
+    shouldGenerate ? activeFrame?.photo.photo : undefined,
+    shouldGenerate ? selectedIds : undefined,
+    remaining,
+    refreshQuota,
+  );
+  const generatedPreview = generation.source && localPreviewSource !== generation.source ? generation.source : undefined;
 
   useEffect(() => {
     if (!photo) return;
@@ -107,6 +129,8 @@ export function OutfitStudio() {
         source = URL.createObjectURL(file);
       }
       setPhoto(await service.loadPhoto(source ?? sample));
+      setManualRequest(null);
+      setLocalPreviewSource(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "No pude abrir la foto.");
     } finally {
@@ -145,7 +169,12 @@ export function OutfitStudio() {
     setSaving(true);
     setError("");
     try {
-      service.drawLayers(canvas.current, activeFrame.photo.photo, sceneLayers(activeFrame));
+      if (generatedPreview) {
+        const generated = await service.loadPhoto(generatedPreview);
+        service.drawLayers(canvas.current, generated.photo, []);
+      } else {
+        service.drawLayers(canvas.current, activeFrame.photo.photo, sceneLayers(activeFrame));
+      }
       const preview = await savePreview(canvas.current);
       const id = await saveOutfit({ name: name.trim() || undefined, pieces: activeFrame.pieces, preview, createdAt: new Date().toISOString() });
       setSaved(`${name.trim() || `Conjunto ${id}`} guardado`);
@@ -153,6 +182,7 @@ export function OutfitStudio() {
     } catch {
       setError("No pude guardar el conjunto en este navegador.");
     } finally {
+      if (canvas.current && activeFrame) service.drawLayers(canvas.current, activeFrame.photo.photo, sceneLayers(activeFrame));
       setSaving(false);
     }
   }
@@ -165,13 +195,21 @@ export function OutfitStudio() {
     <OutfitLinks current="/probador/conjunto" />
     <div className="tryon-grid">
       <section className="studio-view" aria-label="Vista del conjunto">
-        <div className="studio-view-top"><span><ScanLine size={18} /> Vista de cuerpo completo</span></div>
+        <div className="studio-view-top"><span><ScanLine size={18} /> Vista de cuerpo completo</span>
+          <strong aria-live="polite">{isAdmin ? "Modo Admin · Ilimitado" : quota ? `Pruebas disponibles: ${remaining} / ${MAX_CLIENT_TRYON_ATTEMPTS}` : "Vista rápida"}</strong>
+        </div>
         <div className="studio-canvas">
           {!photo && <div className="studio-empty"><Camera size={38} /><strong>Tu foto aparece aquí</strong><span>Incluye la cabeza y los dos pies.</span></div>}
-          <canvas ref={canvas} hidden={!photo} className={adjusting ? "draggable" : undefined} aria-label="Vista del conjunto sobre tu foto"
+          <canvas ref={canvas} hidden={!photo || Boolean(generatedPreview)} className={adjusting ? "draggable" : undefined} aria-label="Vista del conjunto sobre tu foto"
             onPointerDown={startDrag} onPointerMove={moveLayer} onLostPointerCapture={() => { drag.current = null; }} />
+          {generatedPreview && photo && <Image src={generatedPreview} alt="Resultado fotorrealista del conjunto seleccionado" width={photo.photo.naturalWidth} height={photo.photo.naturalHeight} unoptimized />}
         </div>
-        <p className="studio-tip">Arrastra la prenda activa para moverla. Las otras piezas conservan su posición.</p>
+        <div className="studio-tip studio-preview-actions">
+          <span>{generatedPreview ? "Vista generada" : "Arrastra la prenda activa para moverla. Las otras piezas conservan su posición."}</span>
+          {generation.source && <button type="button" className="button button-muted" onClick={() => setLocalPreviewSource(generatedPreview ? generation.source ?? null : null)}>
+            {generatedPreview ? "Ver ajuste local" : "Ver resultado generativo"}
+          </button>}
+        </div>
       </section>
       <div className="studio-controls">
         <section className="panel studio-step">
@@ -194,6 +232,8 @@ export function OutfitStudio() {
                 setPieces((current) => ({ ...current, [id]: value || undefined }));
                 setActiveSlot(id);
                 setSaved("");
+                setManualRequest(null);
+                setLocalPreviewSource(null);
               }}>
               <option value="">Sin prenda</option>
               {catalog.filter((product) => belongs(product, id)).map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
@@ -204,6 +244,22 @@ export function OutfitStudio() {
           {missingLegs && <p className="notice">Para un mejor ajuste del pantalón, deja visibles la cadera y los tobillos.</p>}
           {photo && selected.length > 0 && <button type="button" className="button button-outline" disabled={fitting}
             onClick={() => { setRevision((current) => current + 1); setSaved(""); }}><RotateCcw size={17} /> Reacoplar conjunto</button>}
+          {generativeAvailable && selected.length > 0 && <div className="studio-generation">
+            <label>
+              <input type="checkbox" role="switch" checked={optedIn} disabled={!quota || !photo || busy || (atLimit && !optedIn)} onChange={(event) => {
+                setManualRequest(null);
+                setConsentPhoto(event.currentTarget.checked && photo ? photo.photo : null);
+              }} />
+              <span>Generación automática al cambiar prendas</span>
+            </label>
+            {!optedIn && !atLimit && <button type="button" className="button button-muted" disabled={!quota || !activeFrame || busy || generation.pending} onClick={() => {
+              if (!photo) return;
+              setManualRequest({ photo: photo.photo, idsKey });
+              generation.retry();
+            }}>Generar conjunto realista</button>}
+            <p role="status">{generation.pending ? "Preparando tu conjunto…" : generation.fallback ? "Ajuste rápido aplicado" : ""}</p>
+          </div>}
+          {atLimit && <p className="notice">Alcanzaste el límite de {MAX_CLIENT_TRYON_ATTEMPTS} pruebas.</p>}
         </section>
         {photo && selected.length > 0 && <section className="panel studio-step">
           <h2>Retoca el ajuste</h2>

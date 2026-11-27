@@ -76,7 +76,7 @@ export function TryOnStudio({ initialProduct, generativeAvailable }: { initialPr
   const shouldGenerate = canGenerate && !!quota && (optedIn || manuallyRequested);
   const generation = useGenerativeTryOn(
     shouldGenerate ? activeComposition?.photo : undefined,
-    shouldGenerate && activeComposition ? product?.id : undefined,
+    shouldGenerate && activeComposition && product ? [product.id] : undefined,
     remaining, refreshQuota,
   );
   const generatedPreview = generation.source && localPreviewSource !== generation.source ? generation.source : undefined;
