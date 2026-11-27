@@ -1,14 +1,15 @@
+import type { GarmentProfile } from "@/lib/tryon/fit";
+
 export const sizes = ["S", "M", "L", "XL", "Única"] as const;
 export type Size = (typeof sizes)[number];
 export type Stock = Partial<Record<Size, number>>;
-export type GarmentKind = "tee" | "hoodie" | "jacket" | "balaclava" | "jersey";
 
 export type Product = {
   id: string;
   name: string;
   collection: string;
   type: "DROP" | "STOCK";
-  kind: GarmentKind;
+  fit: GarmentProfile;
   price: number;
   stock: Stock;
   category: string;
@@ -32,41 +33,41 @@ function images(id: string): Pick<Product, "images" | "overlay"> {
 export const mockCatalog: Product[] = [
   {
     id: "icon-bootleg", name: "Tupac / Icon Bootleg", collection: "Camiseta Heavyweight", type: "DROP",
-    kind: "tee", price: 120000, stock: { S: 3, M: 5, L: 2, XL: 0 }, category: "Camisetas",
+    fit: { category: "UPPER_BODY", style: "tee" }, price: 120000, stock: { S: 3, M: 5, L: 2, XL: 0 }, category: "Camisetas",
     description: "Silueta amplia en algodón pesado, lavado carbón y gráfica original estilo bootleg.",
     fabric: "Algodón 100% · 260 g/m² · Fit oversize", measurements: teeMeasurements, ...images("icon-bootleg"),
   },
   {
     id: "multi-panel", name: "CREMA Multi-Panel", collection: "Hoodie Patchwork Urbano", type: "DROP",
-    kind: "hoodie", price: 210000, stock: { S: 0, M: 1, L: 1, XL: 0 }, category: "Hoodies",
+    fit: { category: "UPPER_BODY", style: "hoodie" }, price: 210000, stock: { S: 0, M: 1, L: 1, XL: 0 }, category: "Hoodies",
     description: "Paneles contrastados, capucha amplia y bolsillo canguro.",
     fabric: "80% algodón, 20% poliéster · 420 g/m² · Fit boxy",
     measurements: { S: [57, 65], M: [60, 68], L: [63, 71], XL: [66, 74] }, ...images("multi-panel"),
   },
   {
     id: "two-tone", name: "Two-Tone Workwear", collection: "Chaqueta Denim Utilitaria", type: "STOCK",
-    kind: "jacket", price: 240000, stock: { S: 2, M: 4, L: 3, XL: 1 }, category: "Chaquetas",
+    fit: { category: "OUTERWEAR", style: "jacket" }, price: 240000, stock: { S: 2, M: 4, L: 3, XL: 1 }, category: "Chaquetas",
     description: "Denim en dos tonos con estructura utilitaria, costuras visibles y bolsillos de parche.",
     fabric: "Denim 100% algodón · 360 g/m² · Fit relajado",
     measurements: { S: [54, 64], M: [57, 67], L: [60, 70], XL: [63, 73] }, ...images("two-tone"),
   },
   {
     id: "crema-street", name: "CREMA Street", collection: "Balaclava Bordada", type: "STOCK",
-    kind: "balaclava", price: 65000, stock: { Única: 8 }, category: "Accesorios",
+    fit: { category: "HEADWEAR", style: "balaclava" }, price: 65000, stock: { Única: 8 }, category: "Accesorios",
     description: "Pasamontañas de punto elástico con bordado frontal y abertura amplia.",
     fabric: "Tejido acrílico elástico · 280 g/m² · Talla única",
     measurements: { Única: [23, 40] }, ...images("crema-street"),
   },
   {
     id: "glock-99", name: "Glock 99 Edición Especial", collection: "Jersey Deportivo", type: "DROP",
-    kind: "jersey", price: 155000, stock: { S: 0, M: 0, L: 0, XL: 0 }, category: "Jerseys",
+    fit: { category: "UPPER_BODY", style: "jersey" }, price: 155000, stock: { S: 0, M: 0, L: 0, XL: 0 }, category: "Jerseys",
     description: "Jersey de edición limitada con malla transpirable y dorsal 99.",
     fabric: "Malla de poliéster · 180 g/m² · Fit deportivo",
     measurements: teeMeasurements, archived: true, ...images("glock-99"),
   },
   {
     id: "crazy-boys", name: "Crazy Boys / Fight Club", collection: "Camiseta Gráfica", type: "STOCK",
-    kind: "tee", price: 115000, stock: { S: 4, M: 4, L: 2, XL: 1 }, category: "Camisetas",
+    fit: { category: "UPPER_BODY", style: "tee" }, price: 115000, stock: { S: 4, M: 4, L: 2, XL: 1 }, category: "Camisetas",
     description: "Camiseta de corte amplio con gráfica de imprenta inspirada en carteles deportivos.",
     fabric: "Algodón 100% · 240 g/m² · Fit oversize", measurements: teeMeasurements, ...images("crazy-boys"),
   },
