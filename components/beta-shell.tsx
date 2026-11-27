@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Camera, Instagram, Menu, ShoppingBag, X } from "lucide-react";
 import { MotionConfig } from "framer-motion";
 import { useStore } from "@/store/useStore";
+import { ROOM_STORAGE_KEY, useCrewRoom } from "@/store/useCrewRoom";
 import { CartDrawer } from "./cart-drawer";
 
 const menu = [
@@ -27,11 +28,12 @@ export function BetaShell({ children }: { children: ReactNode }) {
     let alive = true;
     const sync = async () => {
       try {
-        await useStore.persist?.rehydrate();
+        await Promise.all([useStore.persist?.rehydrate(), useCrewRoom.persist?.rehydrate()]);
       } finally {
         if (alive) {
           useStore.getState().expireReservation();
           useStore.getState().markReady();
+          useCrewRoom.getState().storeAwards(useStore.getState().roomAwards);
         }
       }
     };
@@ -39,7 +41,7 @@ export function BetaShell({ children }: { children: ReactNode }) {
     const tick = () => useStore.getState().expireReservation();
     const timer = window.setInterval(tick, 1000);
     const onStorage = (event: StorageEvent) => {
-      if (event.key === "crema-commercial-beta-v1") void sync();
+      if (event.key === "crema-commercial-beta-v1" || event.key === ROOM_STORAGE_KEY) void sync();
     };
     window.addEventListener("storage", onStorage);
     window.addEventListener("focus", tick);

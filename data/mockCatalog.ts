@@ -18,6 +18,7 @@ export type Product = {
   measurements: Partial<Record<Size, [number, number]>>;
   images: [string, string?];
   overlay: string;
+  roomAsset2D: { src: string; slot: "head" | "body" };
   overlayOutline?: string;
   localOverlayOutline?: string;
   previewOnly?: boolean;
@@ -26,10 +27,11 @@ export type Product = {
 
 const teeMeasurements: Product["measurements"] = { S: [53, 68], M: [56, 71], L: [59, 74], XL: [62, 77] };
 
-function images(id: string): Pick<Product, "images" | "overlay"> {
+function images(id: string, slot: Product["roomAsset2D"]["slot"] = "body"): Pick<Product, "images" | "overlay" | "roomAsset2D"> {
   return {
     images: [`/catalog/${id}.svg`, `/catalog/${id}-back.svg`],
     overlay: `/catalog/${id}.svg`,
+    roomAsset2D: { src: `/catalog/${id}.svg`, slot },
   };
 }
 
@@ -42,6 +44,7 @@ function previewProduct({ outline, ...product }: PreviewProduct): Product {
   return {
     ...product, type: "STOCK", price: 0, stock: {}, fabric: "", measurements: {},
     images: [photo], overlay: photo, overlayOutline: outline, previewOnly: true,
+    roomAsset2D: { src: photo, slot: product.fit.category === "HEADWEAR" ? "head" : "body" },
   };
 }
 
@@ -98,7 +101,7 @@ export const mockCatalog: Product[] = [
     fit: { category: "HEADWEAR", style: "balaclava" }, price: 65000, stock: { Única: 8 }, category: "Accesorios",
     description: "Pasamontañas de punto elástico con bordado frontal y abertura amplia.",
     fabric: "Tejido acrílico elástico · 280 g/m² · Talla única",
-    measurements: { Única: [23, 40] }, ...images("crema-street"),
+    measurements: { Única: [23, 40] }, ...images("crema-street", "head"),
   },
   {
     id: "glock-99", name: "Glock 99 Edición Especial", collection: "Jersey Deportivo", type: "DROP",

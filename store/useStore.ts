@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { mockCatalog, productsById, sizes, type Product, type Size, type Stock } from "@/data/mockCatalog";
+import { useCrewRoom, type RoomAwards } from "./useCrewRoom";
 
 export const RESERVATION_MS = 10 * 60 * 1000;
 export const TRYON_LIMIT = 5;
@@ -30,6 +31,7 @@ type PersistedState = {
   cart: CartLine[];
   reservationEndsAt: number | null;
   quotes: Quote[];
+  roomAwards: RoomAwards;
 };
 type Result = { ok: true } | { ok: false; message: string };
 export type Receipt = { id: string; total: number; method: PaymentMethod };
@@ -110,6 +112,7 @@ export const useStore = create<Store>()(persist((set, get) => ({
   cart: [],
   reservationEndsAt: null,
   quotes: [],
+  roomAwards: {},
   ready: false,
   drawerOpen: false,
   attempts: 0,
@@ -174,7 +177,11 @@ export const useStore = create<Store>()(persist((set, get) => ({
       inventory[line.productId] = { ...stock, [line.size]: (stock[line.size] ?? 0) - line.quantity };
     }
     const receipt = { id: crypto.randomUUID().slice(0, 8).toUpperCase(), total: subtotalOf(cart) + shippingRates[zone], method };
-    set({ inventory, cart: [], reservationEndsAt: null });
+    const roomAwards = { ...state.roomAwards };
+    const acquiredAt = new Date().toISOString();
+    for (const { productId } of cart) roomAwards[productId] ??= acquiredAt;
+    set({ inventory, cart: [], reservationEndsAt: null, roomAwards });
+    useCrewRoom.getState().storeAwards(roomAwards);
     return { ok: true, receipt };
   },
 
@@ -212,7 +219,7 @@ export const useStore = create<Store>()(persist((set, get) => ({
   name: "crema-commercial-beta-v1",
   storage: createJSONStorage(() => localStorage),
   skipHydration: true,
-  partialize: ({ inventory, soldOut, cart, reservationEndsAt, quotes }) => (
-    { inventory, soldOut, cart, reservationEndsAt, quotes }
+  partialize: ({ inventory, soldOut, cart, reservationEndsAt, quotes, roomAwards }) => (
+    { inventory, soldOut, cart, reservationEndsAt, quotes, roomAwards }
   ),
 }));
