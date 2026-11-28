@@ -1,5 +1,6 @@
 import type { Fit } from "./fit";
 import type { EyeLine } from "@/services/bodyFitAI";
+import { clearGarmentBackdrop } from "./garment-matte";
 
 export type TryOnComposition = { photo: HTMLImageElement; garment?: HTMLImageElement | HTMLCanvasElement };
 export type TryOnLayer = { composition: TryOnComposition; fit: Fit; eyes?: EyeLine };
@@ -51,6 +52,9 @@ export class CanvasTryOnService implements TryOnService {
     brush.clip(new Path2D(outline));
     brush.setTransform(1, 0, 0, 1, 0, 0);
     brush.drawImage(garment, 0, 0);
+    const pixels = brush.getImageData(0, 0, cutout.width, cutout.height);
+    clearGarmentBackdrop(pixels.data, cutout.width, cutout.height);
+    brush.putImageData(pixels, 0, 0);
     return { photo, garment: cutout };
   }
 

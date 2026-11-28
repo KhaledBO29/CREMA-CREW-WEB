@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Camera, ImagePlus, RotateCcw, ScanLine, ShoppingBag, Sparkles } from "lucide-react";
-import { formatCOP, mockCatalog, sizes, type Size } from "@/data/mockCatalog";
+import { formatCOP, mockCatalog, sizes, type Product, type Size } from "@/data/mockCatalog";
 import { clamp, fitLimits, type Fit, type ManualFitKey } from "@/lib/tryon/fit";
 import { CanvasTryOnService, validatePhoto, type TryOnComposition, type TryOnLayer } from "@/lib/tryon/try-on-service";
 import { supportsGenerativeTryOn, tryOnSlot } from "@/lib/tryon/generative";
@@ -17,6 +17,15 @@ import { TryOnCamera } from "./try-on-camera";
 const service = new CanvasTryOnService();
 const outfitSlots = [{ id: "torso", label: "Torso" }, { id: "legs", label: "Piernas" }, { id: "head", label: "Cabeza" }] as const;
 type OutfitSlot = (typeof outfitSlots)[number]["id"];
+
+function subscribeToConnection(onChange: () => void) {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+}
 
 const adjustments: { key: ManualFitKey; label: string; suffix: string }[] = [
   { key: "scale", label: "Tamaño", suffix: "%" },
@@ -52,6 +61,7 @@ export function TryOnStudio({ initialProduct, generativeAvailable, outfit = fals
   const [pieces, setPieces] = useState<Partial<Record<OutfitSlot, string>>>({});
   const [manualRequest, setManualRequest] = useState<{ photo: HTMLImageElement; ids: string }>();
   const [headPreview, setHeadPreview] = useState<{ source: string; id: string; layer: TryOnLayer }>();
+  const online = useSyncExternalStore(subscribeToConnection, () => navigator.onLine, () => true);
   const { quota, refreshQuota } = useTryOnQuota();
   const gallery = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -87,6 +97,13 @@ export function TryOnStudio({ initialProduct, generativeAvailable, outfit = fals
     refreshQuota,
   );
   const generatedPreview = generation.source;
+  const useLocalBody = !generatedPreview && (!generativeAvailable || !online || generation.unavailable);
+  const localTorso = useLocalBody ? torso : undefined;
+  const localLegs = useLocalBody ? legs : undefined;
+  const localSingle = useLocalBody && product && supportsGenerativeTryOn(product) ? product : undefined;
+  const selectedPieces = outfit
+    ? [{ label: "Torso", product: torso }, { label: "Piernas", product: legs }, { label: "Cabeza", product: head }]
+    : [{ label: "Prenda", product }];
   const fittedHead = generatedPreview && head && headPreview?.source === generatedPreview && headPreview.id === head.id
     ? headPreview.layer : undefined;
 
@@ -113,24 +130,31 @@ export function TryOnStudio({ initialProduct, generativeAvailable, outfit = fals
   }, [photo, singleHead, revision]);
 
   useEffect(() => {
-    if (outfit) return;
-    const composition = activeComposition ?? photo;
-    if (composition && canvas.current) service.draw(canvas.current, composition, fit, active?.result.eyes);
-  }, [active, activeComposition, photo, fit, outfit]);
-
-  useEffect(() => {
-    if (!outfit || !photo || !canvas.current) return;
+    if (!photo || !canvas.current) return;
+    if (singleHead) {
+      service.draw(canvas.current, activeComposition ?? photo, fit, active?.result.eyes);
+      return;
+    }
     let cancelled = false;
     service.drawLayers(canvas.current, photo.photo, []);
-    if (!head) return;
-    void Promise.all([
-      service.compose(photo, head.overlay, head.overlayOutline),
-      bodyFitAI.fit(photo.photo, head.fit),
-    ]).then(([composition, result]) => {
-      if (!cancelled && canvas.current && result.eyes) service.draw(canvas.current, composition, result.fit, result.eyes);
-    }).catch(() => {});
+    const products = [localLegs, localTorso, localSingle, head].filter((piece): piece is Product => Boolean(piece));
+    if (!products.length) return;
+    const layers = products.map(async (piece): Promise<TryOnLayer | undefined> => {
+      const [composition, result] = await Promise.all([
+        service.compose(photo, piece.overlay, piece.overlayOutline),
+        bodyFitAI.fit(photo.photo, piece.fit),
+      ]);
+      const fitted = tryOnSlot(piece) === "head" ? Boolean(result.eyes)
+        : result.status === "auto-fitted" || result.status === "partial-pose";
+      if (fitted) return { composition, fit: result.fit, eyes: result.eyes };
+    });
+    void Promise.allSettled(layers).then((results) => {
+      if (cancelled || !canvas.current) return;
+      const visibleLayers = results.flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []);
+      service.drawLayers(canvas.current, photo.photo, visibleLayers);
+    });
     return () => { cancelled = true; };
-  }, [outfit, photo, head]);
+  }, [photo, singleHead, activeComposition, active, fit, localLegs, localTorso, localSingle, head]);
 
   useEffect(() => {
     if (generatedPreview && photo && beforeCanvas.current) service.drawLayers(beforeCanvas.current, photo.photo, []);
@@ -178,7 +202,7 @@ export function TryOnStudio({ initialProduct, generativeAvailable, outfit = fals
   }
 
   function startGeneration() {
-    if (!photo || !quota || atLimit || generation.pending) return;
+    if (!photo || !quota || !online || atLimit || generation.pending) return;
     setManualRequest({ photo: photo.photo, ids });
     generation.generate();
   }
@@ -223,7 +247,7 @@ export function TryOnStudio({ initialProduct, generativeAvailable, outfit = fals
               ref={canvas}
               hidden={!photo || Boolean(generatedPreview)}
               className={activeComposition ? "draggable" : ""}
-              aria-label={activeComposition || head ? "Vista de la foto con el accesorio" : "Foto original"}
+              aria-label={activeComposition || head || localSingle || localTorso || localLegs ? "Vista local sobre la foto" : "Foto original"}
               onPointerDown={startDrag}
               onPointerMove={positionGarment}
               onLostPointerCapture={() => { drag.current = null; }}
@@ -240,6 +264,18 @@ export function TryOnStudio({ initialProduct, generativeAvailable, outfit = fals
               </figure>
             </div>}
           </div>
+          {selectedPieces.some((piece) => piece.product) && <ul className="studio-selected-pieces" aria-label="Prendas seleccionadas">
+            {selectedPieces.map(({ label, product: piece }) => piece && (
+              <li className="studio-selection" key={label}>
+                <Image src={piece.overlay} alt="" width={72} height={68} unoptimized />
+                <div>
+                  {outfit && <span>{label}</span>}
+                  <strong>{piece.name}</strong>
+                  {!outfit && <span>{formatCOP(piece.price)}</span>}
+                </div>
+              </li>
+            ))}
+          </ul>}
           {activeComposition && <p className="studio-tip">Arrastra el accesorio para retocar su posición.</p>}
         </section>
         <div className="studio-controls">
@@ -277,7 +313,6 @@ export function TryOnStudio({ initialProduct, generativeAvailable, outfit = fals
                     {catalog.map(({ product }) => <option key={product.id} value={product.id}>{product.name}</option>)}
                   </select>
                 </label>
-                <div className="studio-selection"><Image src={selected.product.overlay} alt="" width={61} height={56} unoptimized /><div><strong>{selected.product.collection}</strong><span>{formatCOP(selected.product.price)}</span></div></div>
                 {singleHead && <div className="fit-feedback" role="status" aria-atomic="true" data-fit-state={fitting ? "fitting" : active?.result.status}>
                   {fitting ? "Ajustando prenda…" : fitError || (
                     active ? fitMessages[active.result.eyes ? active.result.status : "no-subject-detected"] : "Elige una foto para comenzar."
@@ -296,14 +331,16 @@ export function TryOnStudio({ initialProduct, generativeAvailable, outfit = fals
               </>
             ) : <p>{state.ready ? "No hay prendas disponibles para probar." : "Cargando inventario…"}</p>}
             {(head || product?.fit.category === "HEADWEAR") && <p>El accesorio se ajusta al rostro en tu dispositivo.</p>}
-            {canGenerate && !atLimit && <div className="studio-generation">
+            {canGenerate && online && !atLimit && <div className="studio-generation">
               <p id="tryon-photo-use">Al generar, tu foto se procesa en línea.</p>
               <button type="button" className="button button-primary" aria-describedby="tryon-photo-use" disabled={!photo || !quota || busy || generation.pending} onClick={startGeneration}>
                 {outfit && torso && legs ? "Generar conjunto con IA" : "Probar con IA"}
               </button>
-              <p role="status">{generation.pending ? "Preparando tu vista…" : generation.failed ? "No se pudo generar la prueba. Inténtalo de nuevo." : ""}</p>
+              <p role="status">{generation.pending ? "Preparando tu vista…" : generation.failed
+                ? generation.unavailable ? "IA no disponible. Puedes revisar la selección y la vista local." : "No se pudo generar la prueba. Inténtalo de nuevo."
+                : ""}</p>
             </div>}
-            {ids && !generativeAvailable && !atLimit && <p>La prueba con IA no está disponible en este momento.</p>}
+            {ids && (!generativeAvailable || !online) && <p role="status">IA no disponible. Puedes revisar la selección y la vista local.</p>}
             {atLimit && <p className="notice">Usaste tus cinco generaciones. Puedes seguir viendo las prendas del catálogo.</p>}
             {isAdmin ? <form action="/api/try-on/admin" method="post">
               <button type="submit" name="action" value="logout" className="button button-muted">Salir del modo Admin</button>

@@ -36,6 +36,8 @@ Abre `/probador` y selecciona una prenda con stock. Toma una foto con **Cámara*
 
 En `/probador/conjunto`, elige torso y piernas y pulsa **Generar conjunto con IA**. El torso se aplica a la foto base y las piernas al resultado anterior. Si elegiste un accesorio de cabeza, se ajusta localmente cuando hay una detección facial fiable.
 
+Las miniaturas muestran las prendas seleccionadas en ambos modos, incluso antes de cargar una foto. Si la IA está fuera de servicio y se detecta la postura, el lienzo muestra una aproximación local.
+
 El ajuste local de cabeza utiliza los puntos faciales para colocar la gorra o la balaclava y mantener los ojos visibles. [Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker?tab=Web)
 
 ## Despliegue
@@ -46,11 +48,11 @@ El ajuste local de cabeza utiliza los puntos faciales para colocar la gorra o la
 2. Conserva `TRYON_SESSION_SECRET` y `TRYON_ADMIN_KEY` si ya están definidos. Para una configuración nueva, usa dos secretos distintos en ese archivo.
 3. Reinicia Next.js. Abre `/probador`, selecciona **Hoodie Rosas Azul**, carga la foto de prueba y pulsa **Probar con IA**.
 
-El Space oficial de FASHN VTON v1.5 procesa torso y piernas. Los respaldos de torso son IDM-VTON, Leffa y CatVTON. Los de piernas son Leffa y CatVTON. CatVTON tiene un tiempo máximo de 10 segundos. [FASHN VTON v1.5](https://huggingface.co/spaces/fashn-ai/fashn-vton-1.5)
+El Space oficial de FASHN VTON v1.5 procesa torso y piernas. Tras un fallo o 35 segundos de espera, se intenta Leffa. IDM-VTON es el último respaldo para torso. [FASHN VTON v1.5](https://huggingface.co/spaces/fashn-ai/fashn-vton-1.5)
 
-Al pulsar el botón de generación se envían los archivos de imagen a Hugging Face. IDM-VTON recibe también la descripción de la prenda. La API devuelve la imagen en base64 junto con `isSimulated: false` y `engineUsed`. Cada resultado completo cuenta como una generación. Cliente tiene cinco por sesión de navegador. Admin entra en `/admin/acceso-probador` y genera sin tope de la aplicación. La sesión usa una cookie firmada y el contador vive en el directorio temporal del servidor. Para varias instancias se necesita un contador compartido.
+Al pulsar el botón de generación se envían los archivos de imagen a Hugging Face. IDM-VTON recibe también la descripción de la prenda. La API devuelve un PNG en base64 junto con `isSimulated: false` y `engineUsed`. Cada resultado completo cuenta como una generación. Cliente tiene cinco por sesión de navegador. Admin entra en `/admin/acceso-probador` y genera sin tope de la aplicación. La sesión usa una cookie firmada y el contador vive en el directorio temporal del servidor. Para varias instancias se necesita un contador compartido.
 
-Los Spaces ZeroGPU comparten el saldo de cómputo del token. Revisa las licencias de los modelos antes de desplegar el probador. [Cuotas de ZeroGPU](https://huggingface.co/docs/hub/en/spaces-zerogpu) · [IDM-VTON](https://huggingface.co/yisol/IDM-VTON#license) · [CatVTON](https://huggingface.co/zhengchong/CatVTON) · [Leffa](https://huggingface.co/franciszzj/Leffa)
+Los Spaces ZeroGPU comparten el saldo de cómputo del token. Revisa las licencias de los modelos antes de desplegar el probador. [Cuotas de ZeroGPU](https://huggingface.co/docs/hub/en/spaces-zerogpu) · [IDM-VTON](https://huggingface.co/yisol/IDM-VTON#license) · [Leffa](https://huggingface.co/franciszzj/Leffa)
 
 ### Vercel
 

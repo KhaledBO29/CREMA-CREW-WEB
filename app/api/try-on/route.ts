@@ -4,7 +4,7 @@ import { Client, handle_file } from "@gradio/client";
 import type { NextRequest } from "next/server";
 import sharp from "sharp";
 import { mockCatalog, type Product } from "@/data/mockCatalog";
-import { isHuggingFaceToken, tryOnSlot, type TryOnResult } from "@/lib/tryon/generative";
+import { FASHN_ENGINE, isHuggingFaceToken, tryOnSlot, type TryOnResult } from "@/lib/tryon/generative";
 import { clearGarmentBackdrop } from "@/lib/tryon/garment-matte";
 import { claimTryOnAttempt, getTryOnQuota, getTryOnSession } from "@/lib/tryon/quota-server";
 
@@ -17,14 +17,16 @@ const maxOutputBytes = 8 * 1024 * 1024;
 
 type Engine = {
   id: string;
+  name: string;
   origin: string;
   endpoint: string;
   timeout: number;
-  payload: (person: File, garment: File, product: Product) => unknown[] | Promise<unknown[]>;
+  payload: (person: File, garment: File, product: Product) => unknown[];
 };
 
 const fashn: Engine = {
   id: "fashn-ai/fashn-vton-1.5",
+  name: FASHN_ENGINE,
   origin: "https://fashn-ai-fashn-vton-1-5.hf.space",
   endpoint: "/try_on",
   timeout: 35_000,
@@ -35,7 +37,7 @@ const fashn: Engine = {
 };
 
 const idm: Engine = {
-  id: "yisol/IDM-VTON", origin: "https://yisol-idm-vton.hf.space", endpoint: "/tryon", timeout: 35_000,
+  id: "yisol/IDM-VTON", name: "idm-vton", origin: "https://yisol-idm-vton.hf.space", endpoint: "/tryon", timeout: 35_000,
   payload: (person, garment, product) => [
     { background: handle_file(person), layers: [], composite: null },
     handle_file(garment),
@@ -47,22 +49,8 @@ const idm: Engine = {
   ],
 };
 
-const cat: Engine = {
-  id: "zhengchong/CatVTON", origin: "https://zhengchong-catvton.hf.space", endpoint: "/submit_function", timeout: 10_000,
-  async payload(person, garment, product) {
-    const { width, height } = await sharp(await person.arrayBuffer()).metadata();
-    // CatVTON reads the first editor layer. A uniform mask activates its automatic masking.
-    const blank = await sharp({ create: { width, height, channels: 3, background: "#000" } }).png().toBuffer();
-    const mask = new File([new Uint8Array(blank)], "mascara.png", { type: "image/png" });
-    return [
-      { background: handle_file(person), layers: [handle_file(mask)], composite: null },
-      handle_file(garment), tryOnSlot(product) === "legs" ? "lower" : "upper", 32, 2.5, 42, "result only",
-    ];
-  },
-};
-
 const leffa: Engine = {
-  id: "franciszzj/Leffa", origin: "https://franciszzj-leffa.hf.space", endpoint: "/leffa_predict_vt", timeout: 40_000,
+  id: "franciszzj/Leffa", name: "leffa", origin: "https://franciszzj-leffa.hf.space", endpoint: "/leffa_predict_vt", timeout: 40_000,
   payload(person, garment, product) {
     const lower = tryOnSlot(product) === "legs";
     return [
@@ -149,11 +137,11 @@ export async function POST(request: NextRequest) {
       person = output.image;
       engines.push(output.engine);
     }
-    const webp = await sharp(await person.arrayBuffer()).webp({ quality: 94 }).toBuffer();
+    const png = Buffer.from(await person.arrayBuffer());
     signal.throwIfAborted();
     if (!await claimTryOnAttempt(session)) return errorResponse("Alcanzaste las cinco generaciones disponibles.", 429);
     return Response.json({
-      image: `data:image/webp;base64,${webp.toString("base64")}`,
+      image: `data:image/png;base64,${png.toString("base64")}`,
       isSimulated: false,
       engineUsed: [...new Set(engines)].join(" → "),
     } satisfies TryOnResult, { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
@@ -193,12 +181,12 @@ function selectedProducts(form: FormData) {
 }
 
 async function generateGarment(person: File, garment: File, product: Product, token: `hf_${string}`, signal: AbortSignal) {
-  const engines = tryOnSlot(product) === "legs" ? [fashn, leffa, cat] : [fashn, idm, leffa, cat];
+  const engines = tryOnSlot(product) === "legs" ? [fashn, leffa] : [fashn, leffa, idm];
   for (const engine of engines) {
     signal.throwIfAborted();
     try {
       const image = await runEngine(engine, person, garment, product, token, signal);
-      return { image, engine: engine.id };
+      return { image, engine: engine.name };
     } catch (cause) {
       console.warn(`[CREMA VTON] ${engine.id}: ${String(cause).replaceAll(token, "[oculto]").slice(0, 240)}`);
     }
@@ -210,15 +198,15 @@ async function runEngine(engine: Engine, person: File, garment: File, product: P
   let client: Client | undefined;
   let job: ReturnType<Client["submit"]> | undefined;
   try {
-    const connection = Client.connect(engine.id, { token, events: ["data", "status"] });
+    const connection = Client.connect(engine.id, { hf_token: token, events: ["data", "status"] });
     const connected = await abortable(connection.then((ready) => {
       if (signal.aborted) ready.close();
       return ready;
     }), signal);
     client = connected;
 
-    const payload = await abortable(Promise.resolve(engine.payload(person, garment, product)), signal);
-    job = connected.submit(engine.endpoint, payload);
+    signal.throwIfAborted();
+    job = connected.submit(engine.endpoint, engine.payload(person, garment, product));
     for (;;) {
       const { done, value } = await abortable(job.next(), signal);
       if (done) throw new Error("El modelo terminó sin entregar una imagen.");

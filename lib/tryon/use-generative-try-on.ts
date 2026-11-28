@@ -3,7 +3,7 @@ import type { TryOnResult } from "./generative";
 import type { TryOnQuota } from "./quota";
 
 type RequestKey = { photo: HTMLImageElement; productIds: string[]; revision: number };
-type Generation = { key: RequestKey; source?: string };
+type Generation = { key: RequestKey; source?: string; unavailable?: boolean };
 
 export function useTryOnQuota() {
   const [quota, setQuota] = useState<TryOnQuota>();
@@ -65,16 +65,20 @@ export function useGenerativeTryOn(photo: HTMLImageElement | undefined, idsKey: 
       if (controller.signal.aborted) return;
       submitted = true;
       const response = await fetch("/api/try-on", { method: "POST", body: form, signal: controller.signal });
-      if (!response.ok) throw new Error();
+      if (controller.signal.aborted) return;
+      if (!response.ok) {
+        setGeneration({ key: request, unavailable: response.status >= 500 });
+        return;
+      }
       const output = await response.json() as Partial<TryOnResult>;
       if (output.isSimulated !== false || !output.engineUsed || typeof output.image !== "string" ||
-        !/^data:image\/(?:webp|png|jpeg);base64,/.test(output.image)) throw new Error();
+        !output.image.startsWith("data:image/png;base64,")) throw new Error();
       if (controller.signal.aborted) return;
       setGeneration({ key: request, source: output.image });
     }
 
     void generate(key).catch(() => {
-      if (!controller.signal.aborted) setGeneration({ key });
+      if (!controller.signal.aborted) setGeneration({ key, unavailable: true });
     }).finally(() => {
       if (submitted) void refreshQuota();
     });
@@ -87,6 +91,7 @@ export function useGenerativeTryOn(photo: HTMLImageElement | undefined, idsKey: 
     pending: Boolean(key && !active),
     source: active?.source,
     failed: Boolean(active && !active.source),
+    unavailable: Boolean(active?.unavailable),
     generate: () => setRevision((value) => value + 1),
   };
 }

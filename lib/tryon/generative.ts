@@ -1,7 +1,9 @@
 import type { Product } from "@/data/mockCatalog";
 
+export const FASHN_ENGINE = "fashn-vton-1.5";
+
 export type TryOnResult = {
-  image: string;
+  image: `data:image/png;base64,${string}`;
   isSimulated: false;
   engineUsed: string;
 };
