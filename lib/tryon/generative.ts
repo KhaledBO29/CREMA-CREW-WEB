@@ -1,5 +1,15 @@
 import type { Product } from "@/data/mockCatalog";
 
+export type TryOnResult = {
+  image: string;
+  isSimulated: false;
+  engineUsed: string;
+};
+
+export function isHuggingFaceToken(token: string | undefined): token is `hf_${string}` {
+  return typeof token === "string" && /^hf_[A-Za-z0-9]+$/.test(token);
+}
+
 export function supportsGenerativeTryOn(product: Product) {
   return ["UPPER_BODY", "OUTERWEAR", "LOWER_BODY"].includes(product.fit.category);
 }

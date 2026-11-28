@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { TryOnResult } from "./generative";
 import type { TryOnQuota } from "./quota";
 
 type RequestKey = { photo: HTMLImageElement; productIds: string[]; revision: number };
@@ -55,7 +56,6 @@ export function useGenerativeTryOn(photo: HTMLImageElement | undefined, idsKey: 
   useEffect(() => {
     if (!key) return;
     const controller = new AbortController();
-    let source: string | undefined;
     let submitted = false;
 
     async function generate(request: RequestKey) {
@@ -65,11 +65,12 @@ export function useGenerativeTryOn(photo: HTMLImageElement | undefined, idsKey: 
       if (controller.signal.aborted) return;
       submitted = true;
       const response = await fetch("/api/try-on", { method: "POST", body: form, signal: controller.signal });
-      if (!response.ok || !response.headers.get("Content-Type")?.startsWith("image/")) throw new Error();
-      const output = await response.blob();
+      if (!response.ok) throw new Error();
+      const output = await response.json() as Partial<TryOnResult>;
+      if (output.isSimulated !== false || !output.engineUsed || typeof output.image !== "string" ||
+        !/^data:image\/(?:webp|png|jpeg);base64,/.test(output.image)) throw new Error();
       if (controller.signal.aborted) return;
-      source = URL.createObjectURL(output);
-      setGeneration({ key: request, source });
+      setGeneration({ key: request, source: output.image });
     }
 
     void generate(key).catch(() => {
@@ -79,7 +80,6 @@ export function useGenerativeTryOn(photo: HTMLImageElement | undefined, idsKey: 
     });
     return () => {
       controller.abort();
-      if (source) URL.revokeObjectURL(source);
     };
   }, [key, refreshQuota]);
 

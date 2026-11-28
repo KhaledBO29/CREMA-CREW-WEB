@@ -4,11 +4,12 @@ import { Client, handle_file } from "@gradio/client";
 import type { NextRequest } from "next/server";
 import sharp from "sharp";
 import { mockCatalog, type Product } from "@/data/mockCatalog";
-import { tryOnSlot } from "@/lib/tryon/generative";
+import { isHuggingFaceToken, tryOnSlot, type TryOnResult } from "@/lib/tryon/generative";
+import { clearGarmentBackdrop } from "@/lib/tryon/garment-matte";
 import { claimTryOnAttempt, getTryOnQuota, getTryOnSession } from "@/lib/tryon/quota-server";
 
 export const runtime = "nodejs";
-export const maxDuration = 150;
+export const maxDuration = 230;
 
 const maxBodyBytes = 4 * 1024 * 1024;
 const photoFormats = ["jpeg", "png", "webp"];
@@ -20,6 +21,17 @@ type Engine = {
   endpoint: string;
   timeout: number;
   payload: (person: File, garment: File, product: Product) => unknown[] | Promise<unknown[]>;
+};
+
+const fashn: Engine = {
+  id: "fashn-ai/fashn-vton-1.5",
+  origin: "https://fashn-ai-fashn-vton-1-5.hf.space",
+  endpoint: "/try_on",
+  timeout: 35_000,
+  payload: (person, garment, product) => [
+    handle_file(person), handle_file(garment), tryOnSlot(product) === "legs" ? "bottoms" : "tops",
+    "flat-lay", 50, 1.5, 42, true,
+  ],
 };
 
 const idm: Engine = {
@@ -36,7 +48,7 @@ const idm: Engine = {
 };
 
 const cat: Engine = {
-  id: "zhengchong/CatVTON", origin: "https://zhengchong-catvton.hf.space", endpoint: "/submit_function", timeout: 20_000,
+  id: "zhengchong/CatVTON", origin: "https://zhengchong-catvton.hf.space", endpoint: "/submit_function", timeout: 10_000,
   async payload(person, garment, product) {
     const { width, height } = await sharp(await person.arrayBuffer()).metadata();
     // CatVTON reads the first editor layer. A uniform mask activates its automatic masking.
@@ -50,7 +62,7 @@ const cat: Engine = {
 };
 
 const leffa: Engine = {
-  id: "franciszzj/Leffa", origin: "https://franciszzj-leffa.hf.space", endpoint: "/leffa_predict_vt", timeout: 32_000,
+  id: "franciszzj/Leffa", origin: "https://franciszzj-leffa.hf.space", endpoint: "/leffa_predict_vt", timeout: 40_000,
   payload(person, garment, product) {
     const lower = tryOnSlot(product) === "legs";
     return [
@@ -81,8 +93,12 @@ export async function POST(request: NextRequest) {
   }
 
   const token = process.env.HF_TOKEN?.trim();
+  if (!isHuggingFaceToken(token)) {
+    console.warn("[CREMA VTON] Configura HF_TOKEN con un token de Hugging Face en el servidor.");
+    return errorResponse("La prueba con IA no está disponible en este momento.", 503);
+  }
   const session = getTryOnSession(request);
-  if (!token?.startsWith("hf_") || !session) return errorResponse("Puedes seguir con el ajuste rápido.", 503);
+  if (!session) return errorResponse("Vuelve a abrir el probador e inténtalo de nuevo.", 403);
   if ((await getTryOnQuota(session)).remaining === 0) return errorResponse("Alcanzaste las cinco generaciones disponibles.", 429);
 
   const contentType = request.headers.get("content-type");
@@ -121,28 +137,45 @@ export async function POST(request: NextRequest) {
     return errorResponse("No se pudo abrir la foto.", 400);
   }
 
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(145_000)]);
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(220_000)]);
   try {
     let person = new File([new Uint8Array(photo)], "foto.jpg", { type: "image/jpeg" });
+    const engines: string[] = [];
     for (const product of products) {
       signal.throwIfAborted();
-      const asset = await readFile(join(process.cwd(), "public", product.overlay));
-      const png = await sharp(asset).trim({ background: "#00000000" }).resize({
-        width: 768, height: 1024, fit: "contain", background: "#fff",
-      }).flatten({ background: "#fff" }).png().toBuffer();
-      const garment = new File([new Uint8Array(png)], "prenda.png", { type: "image/png" });
-      const output = await generateGarment(person, garment, product, token as `hf_${string}`, signal);
-      if (!output) return errorResponse("Puedes usar el ajuste rápido o volver a intentar.", 502);
-      person = output;
+      const garment = await prepareGarment(product);
+      const output = await generateGarment(person, garment, product, token, signal);
+      if (!output) return errorResponse("No se pudo generar la prueba. Inténtalo de nuevo.", 502);
+      person = output.image;
+      engines.push(output.engine);
     }
+    const webp = await sharp(await person.arrayBuffer()).webp({ quality: 94 }).toBuffer();
     signal.throwIfAborted();
     if (!await claimTryOnAttempt(session)) return errorResponse("Alcanzaste las cinco generaciones disponibles.", 429);
-    return new Response(person.stream(), {
-      headers: { "Content-Type": person.type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
-    });
+    return Response.json({
+      image: `data:image/webp;base64,${webp.toString("base64")}`,
+      isSimulated: false,
+      engineUsed: [...new Set(engines)].join(" → "),
+    } satisfies TryOnResult, { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
   } catch {
-    return errorResponse("Puedes usar el ajuste rápido o volver a intentar.", signal.aborted ? 504 : 502);
+    return errorResponse("No se pudo generar la prueba. Inténtalo de nuevo.", signal.aborted ? 504 : 502);
   }
+}
+
+async function prepareGarment(product: Product) {
+  let asset = await readFile(join(process.cwd(), "public", product.overlay));
+  if (product.overlayOutline) {
+    const image = sharp(asset);
+    const { width, height } = await image.metadata();
+    const mask = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1000 1000" preserveAspectRatio="none"><path fill="white" d="${product.overlayOutline}"/></svg>`);
+    const { data, info } = await image.ensureAlpha().composite([{ input: mask, blend: "dest-in" }]).raw().toBuffer({ resolveWithObject: true });
+    clearGarmentBackdrop(data, info.width, info.height);
+    asset = await sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
+  }
+  const png = await sharp(asset).trim({ background: "#00000000" }).resize({
+    width: 768, height: 1024, fit: "contain", background: "#fff",
+  }).flatten({ background: "#fff" }).png().toBuffer();
+  return new File([new Uint8Array(png)], "prenda.png", { type: "image/png" });
 }
 
 function selectedProducts(form: FormData) {
@@ -160,11 +193,12 @@ function selectedProducts(form: FormData) {
 }
 
 async function generateGarment(person: File, garment: File, product: Product, token: `hf_${string}`, signal: AbortSignal) {
-  const engines = tryOnSlot(product) === "legs" ? [cat, leffa] : [idm, cat, leffa];
+  const engines = tryOnSlot(product) === "legs" ? [fashn, leffa, cat] : [fashn, idm, leffa, cat];
   for (const engine of engines) {
     signal.throwIfAborted();
     try {
-      return await runEngine(engine, person, garment, product, token, signal);
+      const image = await runEngine(engine, person, garment, product, token, signal);
+      return { image, engine: engine.id };
     } catch (cause) {
       console.warn(`[CREMA VTON] ${engine.id}: ${String(cause).replaceAll(token, "[oculto]").slice(0, 240)}`);
     }
@@ -191,7 +225,7 @@ async function runEngine(engine: Engine, person: File, garment: File, product: P
       if (value.type === "status" && value.stage === "error") {
         throw new Error(typeof value.message === "string" ? value.message : "La generación falló.");
       }
-      if (value.type === "data") return await getResultImage(value.data, engine.origin, signal);
+      if (value.type === "data") return await getResultImage(value.data, engine.origin, connected.api_prefix, token, signal);
     }
   } finally {
     if (signal.aborted && job) void job.cancel().catch(() => {});
@@ -221,22 +255,44 @@ async function readBoundedBody(request: Request | Response, maxBytes = maxBodyBy
   }
 }
 
-async function getResultImage(data: unknown, origin: string, signal: AbortSignal) {
-  const result: unknown = Array.isArray(data) ? data[0] : null;
-  if (!result || typeof result !== "object" || !("url" in result) || typeof result.url !== "string") {
-    throw new Error("El modelo terminó sin entregar una imagen.");
+async function readResultImage(data: unknown, origin: string, apiPrefix: string, token: `hf_${string}`, signal: AbortSignal) {
+  const result: unknown = Array.isArray(data) ? data[0] : data;
+  if (typeof result === "string" && result.startsWith("data:")) {
+    const prefix = /^data:image\/(?:png|jpeg|webp);base64,/.exec(result);
+    if (!prefix || result.length - prefix[0].length > Math.ceil(maxOutputBytes / 3) * 4) {
+      throw new Error("El modelo devolvió datos de imagen inválidos.");
+    }
+    const encoded = result.slice(prefix[0].length);
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error("El modelo devolvió datos de imagen inválidos.");
+    const bytes = Buffer.from(encoded, "base64");
+    if (bytes.length > maxOutputBytes) throw new Error("La imagen generada supera el límite.");
+    return new Uint8Array(bytes);
   }
-  const imageUrl = new URL(result.url, origin);
+  const file = result && typeof result === "object" ? result as { url?: unknown; path?: unknown } : undefined;
+  let source = typeof result === "string" ? result : file?.url;
+  if (!source && typeof file?.path === "string") {
+    source = /^(?:https:\/\/|\/(?:gradio_api\/)?file=)/.test(file.path)
+      ? file.path : `${apiPrefix}/file=${file.path.split("/").map(encodeURIComponent).join("/")}`;
+  }
+  if (typeof source !== "string" || !source) throw new Error("El modelo terminó sin entregar una imagen.");
+  const imageUrl = new URL(source, origin);
   if (imageUrl.origin !== origin || !/^\/(?:gradio_api\/)?file=/.test(imageUrl.pathname)) {
     throw new Error("El modelo no entregó un archivo válido.");
   }
-  const image = await fetch(imageUrl, { redirect: "error", signal, cache: "no-store" });
+  const image = await fetch(imageUrl, {
+    headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal, cache: "no-store",
+  });
   const mime = image.headers.get("Content-Type")?.split(";")[0];
   if (!image.ok || !image.body || !mime || !["image/jpeg", "image/png", "image/webp"].includes(mime)) {
     throw new Error("No se pudo descargar el resultado del modelo.");
   }
-  const bytes = await readBoundedBody(image, maxOutputBytes);
-  const png = await sharp(bytes, { limitInputPixels: 20_000_000 }).autoOrient().png().toBuffer();
+  return readBoundedBody(image, maxOutputBytes);
+}
+
+async function getResultImage(data: unknown, origin: string, apiPrefix: string, token: `hf_${string}`, signal: AbortSignal) {
+  const bytes = await readResultImage(data, origin, apiPrefix, token, signal);
+  const png = await sharp(bytes, { limitInputPixels: 20_000_000 }).autoOrient()
+    .resize({ width: 1440, height: 1440, fit: "inside", withoutEnlargement: true }).png().toBuffer();
   signal.throwIfAborted();
   return new File([new Uint8Array(png)], "resultado.png", { type: "image/png" });
 }

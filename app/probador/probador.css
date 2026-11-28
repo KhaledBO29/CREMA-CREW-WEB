@@ -7,6 +7,14 @@
 .studio-canvas canvas, .studio-canvas img { display: block; width: auto; height: auto; max-width: 100%; max-height: min(68vh,650px); object-fit: contain; border-radius: 4px; box-shadow: 0 8px 20px #0006; }
 .studio-canvas canvas[hidden] { display: none; }
 .studio-canvas .draggable { cursor: grab; touch-action: none; }.studio-canvas .draggable:active { cursor: grabbing; }
+.studio-canvas-comparison { min-height: 0; }
+.studio-comparison { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .7rem; width: 100%; align-items: start; }
+.studio-comparison figure { display: grid; justify-items: center; gap: .5rem; min-width: 0; margin: 0; }
+.studio-comparison figcaption { color: #fadc61; font-size: .85rem; }
+.studio-camera { margin: auto; width: min(560px,calc(100% - 1.25rem)); max-height: 86dvh; border-radius: 8px; }
+.studio-camera .panel { display: grid; gap: .85rem; }
+.studio-camera header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.studio-camera video { display: block; width: 100%; max-height: 52dvh; border-radius: 4px; background: #242129; }
 .studio-empty { display: grid; justify-items: center; gap: .55rem; color: #d2d2d5; text-align: center; padding: .65rem; }
 .studio-empty svg { color: var(--primary); }.studio-empty strong { font-size: 1.25rem; }.studio-empty span,.studio-tip { color: #bbbbc2; font-size: .88rem; }
 .studio-tip { padding: .65rem .85rem; border-top: 1px solid #34343a; }

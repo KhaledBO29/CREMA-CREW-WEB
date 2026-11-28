@@ -20,11 +20,11 @@ Abre http://localhost:3000. La beta no requiere credenciales. Si quieres que Wha
 3. Reserva el carrito, elige destino y simula un pago. La compra descuenta unidades del inventario local.
 4. Guarda una solicitud en **Custom & Dotaciones**. En **Demo Admin**, revisa la solicitud, ajusta inventario o cambia un producto a **SOLD OUT** para retirarlo del probador.
 
-El catálogo y los recursos gráficos se conectan desde `data/mockCatalog.ts`. El inventario, las reservas, el carrito y las solicitudes se guardan en `localStorage`. El checkout, las tarifas de envío y el stock y precio de los jeans y la gorra son de demostración.
+El catálogo y los recursos gráficos se conectan desde `data/mockCatalog.ts`. El inventario, las reservas, el carrito y las solicitudes se guardan en `localStorage`. El checkout, las tarifas de envío y el stock y precio de los productos con fotos de prueba son de demostración.
 
 ## Probar el acople con IA
 
-Abre `/probador` y selecciona una prenda con stock. Usa la foto de modelo o una foto JPG, PNG o WebP de hasta 10 MB. En la primera prueba, el navegador descarga el motor WebAssembly y el modelo correspondiente. La foto se procesa en el dispositivo y queda en memoria.
+Abre `/probador` y selecciona una prenda con stock. Toma una foto con **Cámara**, sube un JPG, PNG o WebP de hasta 10 MB desde **Galería** o usa la foto de modelo. La cámara del navegador funciona en localhost o HTTPS con permiso del usuario. Pulsa **Probar con IA** para ver la comparación Antes/Después y elige una talla para agregar la prenda al carrito.
 
 | Categoría | Cómo probarla |
 |---|---|
@@ -34,19 +34,23 @@ Abre `/probador` y selecciona una prenda con stock. Usa la foto de modelo o una 
 | `LOWER_BODY` | Prueba Jeans Denim Recto con una foto donde se vean las caderas y los tobillos. |
 | `ACCESSORY` | Para añadir un accesorio, usa `neck` para anclar al cuello o `waist` para anclar a la cadera. |
 
-En `/probador/conjunto`, elige torso y piernas y pulsa **Generar conjunto con IA**. El torso se aplica a la foto base y las piernas al resultado anterior. El accesorio de cabeza se ajusta al rostro en el dispositivo. El ajuste rápido se puede usar en cualquier momento.
+En `/probador/conjunto`, elige torso y piernas y pulsa **Generar conjunto con IA**. El torso se aplica a la foto base y las piernas al resultado anterior. Si elegiste un accesorio de cabeza, se ajusta localmente cuando hay una detección facial fiable.
 
-El servicio `services/bodyFitAI.ts` separa la detección, las reglas por prenda y el resultado que recibe el estudio. El canvas usa los puntos detectados para componer una capa 2D con perspectiva aproximada, transparencias y sombra. El resultado depende del ángulo de la foto y de la silueta de la imagen de la prenda. [Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker?tab=Web) · [Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker?tab=Web)
+El ajuste local de cabeza utiliza los puntos faciales para colocar la gorra o la balaclava y mantener los ojos visibles. [Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker?tab=Web)
 
 ## Despliegue
 
 ### Generación con Hugging Face
 
-Configura `HF_TOKEN`, `TRYON_SESSION_SECRET` y `TRYON_ADMIN_KEY` en `.env.local` y reinicia Next.js. IDM-VTON procesa torso y, si falla o supera 35 segundos, se prueban CatVTON y Leffa. Piernas empieza en CatVTON y usa Leffa como respaldo.
+1. Crea un token de lectura en la cuenta de Hugging Face y guárdalo como `HF_TOKEN` en `.env.local`. [Tokens de Hugging Face](https://huggingface.co/settings/tokens)
+2. Conserva `TRYON_SESSION_SECRET` y `TRYON_ADMIN_KEY` si ya están definidos. Para una configuración nueva, usa dos secretos distintos en ese archivo.
+3. Reinicia Next.js. Abre `/probador`, selecciona **Hoodie Rosas Azul**, carga la foto de prueba y pulsa **Probar con IA**.
 
-Al pulsar el botón de generación se envían los archivos de imagen a Hugging Face. IDM-VTON recibe también la descripción de la prenda. Cada resultado completo cuenta como una generación. Cliente tiene cinco por sesión de navegador. Admin entra en `/admin/acceso-probador` y genera sin tope de la aplicación. La sesión usa una cookie firmada y el contador vive en el directorio temporal del servidor para una instancia. Para varias instancias se necesita un contador compartido.
+El Space oficial de FASHN VTON v1.5 procesa torso y piernas. Los respaldos de torso son IDM-VTON, Leffa y CatVTON. Los de piernas son Leffa y CatVTON. CatVTON tiene un tiempo máximo de 10 segundos. [FASHN VTON v1.5](https://huggingface.co/spaces/fashn-ai/fashn-vton-1.5)
 
-La disponibilidad depende de cada Space. Revisa las licencias de los modelos antes de desplegar el probador. [IDM-VTON](https://huggingface.co/yisol/IDM-VTON#license) · [CatVTON](https://huggingface.co/zhengchong/CatVTON) · [Leffa](https://huggingface.co/franciszzj/Leffa)
+Al pulsar el botón de generación se envían los archivos de imagen a Hugging Face. IDM-VTON recibe también la descripción de la prenda. La API devuelve la imagen en base64 junto con `isSimulated: false` y `engineUsed`. Cada resultado completo cuenta como una generación. Cliente tiene cinco por sesión de navegador. Admin entra en `/admin/acceso-probador` y genera sin tope de la aplicación. La sesión usa una cookie firmada y el contador vive en el directorio temporal del servidor. Para varias instancias se necesita un contador compartido.
+
+Los Spaces ZeroGPU comparten el saldo de cómputo del token. Revisa las licencias de los modelos antes de desplegar el probador. [Cuotas de ZeroGPU](https://huggingface.co/docs/hub/en/spaces-zerogpu) · [IDM-VTON](https://huggingface.co/yisol/IDM-VTON#license) · [CatVTON](https://huggingface.co/zhengchong/CatVTON) · [Leffa](https://huggingface.co/franciszzj/Leffa)
 
 ### Vercel
 

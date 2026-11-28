@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { TryOnStudio } from "@/components/try-on-studio";
+import { isHuggingFaceToken } from "@/lib/tryon/generative";
 import "./probador.css";
 
 export const metadata: Metadata = { title: "Probador Virtual" };
@@ -8,6 +9,6 @@ export default async function TryOnPage({ searchParams }: { searchParams: Promis
   const { prenda } = await searchParams;
   return <TryOnStudio
     initialProduct={typeof prenda === "string" ? prenda : undefined}
-    generativeAvailable={Boolean(process.env.TRYON_SESSION_SECRET && process.env.HF_TOKEN?.trim().startsWith("hf_"))}
+    generativeAvailable={Boolean(process.env.TRYON_SESSION_SECRET && isHuggingFaceToken(process.env.HF_TOKEN?.trim()))}
   />;
 }
