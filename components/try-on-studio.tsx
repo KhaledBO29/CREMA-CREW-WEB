@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Camera, ImagePlus, RotateCcw, ScanLine, ShoppingBag, Sparkles } from "lucide-react";
+import { Camera, ImagePlus, LoaderCircle, RotateCcw, ScanLine, ShoppingBag, Sparkles } from "lucide-react";
 import { formatCOP, mockCatalog, sizes, type Product, type Size } from "@/data/mockCatalog";
 import { clamp, fitLimits, type Fit, type ManualFitKey } from "@/lib/tryon/fit";
 import { CanvasTryOnService, validatePhoto, type TryOnComposition, type TryOnLayer } from "@/lib/tryon/try-on-service";
@@ -97,7 +97,7 @@ export function TryOnStudio({ initialProduct, generativeAvailable, outfit = fals
     refreshQuota,
   );
   const generatedPreview = generation.source;
-  const useLocalBody = !generatedPreview && (!generativeAvailable || !online || generation.unavailable);
+  const useLocalBody = !generatedPreview && (!requested || generation.pending || !generativeAvailable || !online || generation.unavailable || generation.failed);
   const localTorso = useLocalBody ? torso : undefined;
   const localLegs = useLocalBody ? legs : undefined;
   const localSingle = useLocalBody && product && supportsGenerativeTryOn(product) ? product : undefined;
@@ -336,9 +336,12 @@ export function TryOnStudio({ initialProduct, generativeAvailable, outfit = fals
               <button type="button" className="button button-primary" aria-describedby="tryon-photo-use" disabled={!photo || !quota || busy || generation.pending} onClick={startGeneration}>
                 {outfit && torso && legs ? "Generar conjunto con IA" : "Probar con IA"}
               </button>
-              <p role="status">{generation.pending ? "Preparando tu vista…" : generation.failed
-                ? generation.unavailable ? "IA no disponible. Puedes revisar la selección y la vista local." : "No se pudo generar la prueba. Inténtalo de nuevo."
-                : ""}</p>
+              <p role="status" className={generation.pending ? "studio-processing" : undefined}>
+                {generation.pending && <LoaderCircle size={16} aria-hidden="true" />}
+                {generation.pending ? "Procesando tu prueba…" : generation.failed
+                  ? generation.unavailable ? "IA no disponible. Puedes revisar la selección y la vista local." : "No se pudo generar la prueba. Inténtalo de nuevo."
+                  : ""}
+              </p>
             </div>}
             {ids && (!generativeAvailable || !online) && <p role="status">IA no disponible. Puedes revisar la selección y la vista local.</p>}
             {atLimit && <p className="notice">Usaste tus cinco generaciones. Puedes seguir viendo las prendas del catálogo.</p>}

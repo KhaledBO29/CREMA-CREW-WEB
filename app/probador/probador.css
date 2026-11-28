@@ -23,6 +23,10 @@
 .studio-generation label { display: flex; align-items: center; min-height: 30px; gap: .55rem; font-weight: 700; font-size: .89rem; }
 .studio-generation input { accent-color: var(--primary); }
 .studio-generation p:empty { display: none; }
+.studio-processing { display: flex; align-items: center; gap: .45rem; color: #fadc61 !important; }
+.studio-processing svg { animation: studio-spin 1s linear infinite; }
+@keyframes studio-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .studio-processing svg { animation: none; } }
 .studio-controls { display: grid; gap: .7rem; }.studio-step { display: grid; gap: .6rem; }.studio-step h2 { display: flex; align-items: center; gap: .55rem; }.studio-step h2 span { color: var(--primary); font: 700 .75rem/1 var(--font-mono); }.studio-step p { color: #c5c5cb; font-size: .87rem; }.studio-step .size-picker { margin-block: .05rem .15rem; }
 .studio-actions { display: flex; flex-wrap: wrap; gap: .4rem; }.studio-actions button { flex: 1 1 auto; }.studio-actions button:last-child { flex: 1 0 100%; }
 .studio-modes { margin-bottom: 1rem; }
