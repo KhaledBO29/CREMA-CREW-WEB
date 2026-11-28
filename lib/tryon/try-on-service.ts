@@ -1,11 +1,13 @@
 import type { Fit } from "./fit";
+import type { EyeLine } from "@/services/bodyFitAI";
 
-export type TryOnComposition = { photo: HTMLImageElement; garment?: HTMLImageElement };
+export type TryOnComposition = { photo: HTMLImageElement; garment?: HTMLImageElement | HTMLCanvasElement };
+export type TryOnLayer = { composition: TryOnComposition; fit: Fit; eyes?: EyeLine };
 
 export interface TryOnService {
   loadPhoto(source: string): Promise<TryOnComposition>;
-  compose(photo: TryOnComposition, garmentSource: string): Promise<TryOnComposition>;
-  draw(canvas: HTMLCanvasElement, composition: TryOnComposition, fit: Fit): void;
+  compose(photo: TryOnComposition, garmentSource: string, outline?: string): Promise<TryOnComposition>;
+  draw(canvas: HTMLCanvasElement, composition: TryOnComposition, fit: Fit, eyes?: EyeLine): void;
 }
 
 const PHOTO_LIMIT = 10 * 1024 * 1024;
@@ -37,11 +39,26 @@ export class CanvasTryOnService implements TryOnService {
     return { photo };
   }
 
-  async compose({ photo }: TryOnComposition, garmentSource: string): Promise<TryOnComposition> {
-    return { photo, garment: await loadImage(garmentSource) };
+  async compose({ photo }: TryOnComposition, garmentSource: string, outline?: string): Promise<TryOnComposition> {
+    const garment = await loadImage(garmentSource);
+    if (!outline) return { photo, garment };
+    const cutout = document.createElement("canvas");
+    cutout.width = garment.naturalWidth;
+    cutout.height = garment.naturalHeight;
+    const brush = cutout.getContext("2d");
+    if (!brush) throw new Error("No se pudo preparar la prenda.");
+    brush.scale(cutout.width / 1000, cutout.height / 1000);
+    brush.clip(new Path2D(outline));
+    brush.setTransform(1, 0, 0, 1, 0, 0);
+    brush.drawImage(garment, 0, 0);
+    return { photo, garment: cutout };
   }
 
-  draw(canvas: HTMLCanvasElement, { photo, garment }: TryOnComposition, fit: Fit) {
+  draw(canvas: HTMLCanvasElement, composition: TryOnComposition, fit: Fit, eyes?: EyeLine) {
+    this.drawLayers(canvas, composition.photo, [{ composition, fit, eyes }]);
+  }
+
+  drawLayers(canvas: HTMLCanvasElement, photo: HTMLImageElement, layers: TryOnLayer[]) {
     const factor = Math.min(1, 1280 / Math.max(photo.naturalWidth, photo.naturalHeight));
     const width = Math.round(photo.naturalWidth * factor);
     const height = Math.round(photo.naturalHeight * factor);
@@ -51,19 +68,30 @@ export class CanvasTryOnService implements TryOnService {
     if (!brush) return;
     brush.clearRect(0, 0, width, height);
     brush.drawImage(photo, 0, 0, width, height);
-    if (!garment) return;
-    const garmentWidth = width * fit.scale / 100;
-    const garmentHeight = garmentWidth * garment.naturalHeight / garment.naturalWidth * fit.stretch;
-    brush.save();
-    brush.translate(width * fit.x / 100, height * fit.y / 100);
-    brush.rotate(fit.rotation * Math.PI / 180);
-    brush.transform(1, 0, fit.shear, 1, 0, 0);
-    brush.globalAlpha = fit.opacity / 100;
-    brush.shadowColor = `rgba(9, 7, 6, ${fit.shadow})`;
-    brush.shadowBlur = Math.min(12, garmentWidth * .018);
-    brush.shadowOffsetX = garmentWidth * fit.shear * .10;
-    brush.shadowOffsetY = Math.min(5, garmentWidth * .008);
-    brush.drawImage(garment, -garmentWidth * fit.anchor.x, -garmentHeight * fit.anchor.y, garmentWidth, garmentHeight);
-    brush.restore();
+    for (const { composition: { garment }, fit, eyes } of layers) {
+      if (!garment) continue;
+      const aspect = garment instanceof HTMLImageElement ? garment.naturalHeight / garment.naturalWidth : garment.height / garment.width;
+      const garmentWidth = width * fit.scale / 100;
+      const garmentHeight = garmentWidth * aspect * fit.stretch;
+      brush.save();
+      if (eyes) {
+        const span = eyes.width * factor;
+        brush.beginPath();
+        brush.rect(0, 0, width, height);
+        brush.moveTo(eyes.center.x * factor + span * .56 * Math.cos(eyes.angle), eyes.center.y * factor + span * .56 * Math.sin(eyes.angle));
+        brush.ellipse(eyes.center.x * factor, eyes.center.y * factor, span * .56, span * .17, eyes.angle, 0, 2 * Math.PI);
+        brush.clip("evenodd");
+      }
+      brush.translate(width * fit.x / 100, height * fit.y / 100);
+      brush.rotate(fit.rotation * Math.PI / 180);
+      brush.transform(1, 0, fit.shear, 1, 0, 0);
+      brush.globalAlpha = fit.opacity / 100;
+      brush.shadowColor = `rgba(9, 7, 6, ${fit.shadow})`;
+      brush.shadowBlur = Math.min(12, garmentWidth * .018);
+      brush.shadowOffsetX = garmentWidth * fit.shear * .10;
+      brush.shadowOffsetY = Math.min(5, garmentWidth * .008);
+      brush.drawImage(garment, -garmentWidth * fit.anchor.x, -garmentHeight * fit.anchor.y, garmentWidth, garmentHeight);
+      brush.restore();
+    }
   }
 }

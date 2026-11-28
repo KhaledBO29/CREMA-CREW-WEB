@@ -2,7 +2,8 @@ import type { FaceLandmarker, NormalizedLandmark, PoseLandmarker } from "@mediap
 import { clamp, fitLimits, type Fit, type GarmentProfile, type Point } from "@/lib/tryon/fit";
 
 export type BodyFitStatus = "auto-fitted" | "partial-pose" | "fallback-manual" | "no-subject-detected";
-export type BodyFitResult = { status: BodyFitStatus; fit: Fit };
+export type EyeLine = { center: Point; width: number; angle: number };
+export type BodyFitResult = { status: BodyFitStatus; fit: Fit; eyes?: EyeLine };
 export interface BodyFitService {
   fit(photo: HTMLImageElement, profile: GarmentProfile, options?: { retry?: boolean }): Promise<BodyFitResult>;
 }
@@ -46,7 +47,7 @@ export function defaultFit(profile = defaultProfile): Fit {
 
 type Frame = { width: number; height: number };
 type Mark = Point & { z: number };
-type Geometry = { position: Point; width: number; height?: number; angle: number; shear?: number; partial?: boolean };
+type Geometry = { position: Point; width: number; height?: number; angle: number; shear?: number; partial?: boolean; eyes?: EyeLine };
 type Detector = "face" | "pose";
 
 const SDK_VERSION = "1.2.3";
@@ -207,6 +208,7 @@ function fitHead(landmarks: NormalizedLandmark[], frame: Frame, isCap: boolean):
     angle: eyes.angle,
     shear: yaw * .21,
     partial: !cheeks || !forehead || !chin || Math.abs(yaw) > .65,
+    eyes,
   };
 }
 
@@ -286,6 +288,7 @@ export const bodyFitAI: BodyFitService = {
       const fittedHeight = geometry.height === undefined ? undefined : geometry.height / rule.referenceHeight;
       return {
         status: geometry.partial ? "partial-pose" : "auto-fitted",
+        eyes: geometry.eyes,
         fit: {
           ...base,
           x: Math.round(clamp(100 * geometry.position.x / frame.width, ...fitLimits.x)),

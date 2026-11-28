@@ -1,17 +1,64 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Client, handle_file } from "@gradio/client";
+import type { NextRequest } from "next/server";
 import sharp from "sharp";
-import { mockCatalog } from "@/data/mockCatalog";
-import { supportsGenerativeTryOn } from "@/lib/tryon/generative";
+import { mockCatalog, type Product } from "@/data/mockCatalog";
+import { tryOnSlot } from "@/lib/tryon/generative";
+import { claimTryOnAttempt, getTryOnQuota, getTryOnSession } from "@/lib/tryon/quota-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 150;
 
-const space = "https://yisol-idm-vton.hf.space";
-const spaceId = "yisol/IDM-VTON";
 const maxBodyBytes = 4 * 1024 * 1024;
 const photoFormats = ["jpeg", "png", "webp"];
+const maxOutputBytes = 8 * 1024 * 1024;
+
+type Engine = {
+  id: string;
+  origin: string;
+  endpoint: string;
+  timeout: number;
+  payload: (person: File, garment: File, product: Product) => unknown[] | Promise<unknown[]>;
+};
+
+const idm: Engine = {
+  id: "yisol/IDM-VTON", origin: "https://yisol-idm-vton.hf.space", endpoint: "/tryon", timeout: 35_000,
+  payload: (person, garment, product) => [
+    { background: handle_file(person), layers: [], composite: null },
+    handle_file(garment),
+    `${product.collection}: ${product.name}. ${product.description}`,
+    true,
+    true,
+    25,
+    42,
+  ],
+};
+
+const cat: Engine = {
+  id: "zhengchong/CatVTON", origin: "https://zhengchong-catvton.hf.space", endpoint: "/submit_function", timeout: 20_000,
+  async payload(person, garment, product) {
+    const { width, height } = await sharp(await person.arrayBuffer()).metadata();
+    // CatVTON reads the first editor layer. A uniform mask activates its automatic masking.
+    const blank = await sharp({ create: { width, height, channels: 3, background: "#000" } }).png().toBuffer();
+    const mask = new File([new Uint8Array(blank)], "mascara.png", { type: "image/png" });
+    return [
+      { background: handle_file(person), layers: [handle_file(mask)], composite: null },
+      handle_file(garment), tryOnSlot(product) === "legs" ? "lower" : "upper", 32, 2.5, 42, "result only",
+    ];
+  },
+};
+
+const leffa: Engine = {
+  id: "franciszzj/Leffa", origin: "https://franciszzj-leffa.hf.space", endpoint: "/leffa_predict_vt", timeout: 32_000,
+  payload(person, garment, product) {
+    const lower = tryOnSlot(product) === "legs";
+    return [
+      handle_file(person), handle_file(garment), false, 30, 2.5, 42,
+      lower ? "dress_code" : "viton_hd", lower ? "lower_body" : "upper_body", false,
+    ];
+  },
+};
 
 function errorResponse(message: string, status: number) {
   return Response.json({ message }, { status, headers: { "Cache-Control": "no-store" } });
@@ -26,7 +73,7 @@ function abortable<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
   if (origin && origin !== `http://${host}` && origin !== `https://${host}`) {
@@ -34,7 +81,9 @@ export async function POST(request: Request) {
   }
 
   const token = process.env.HF_TOKEN?.trim();
-  if (!token?.startsWith("hf_")) return errorResponse("El modo generativo no está configurado.", 503);
+  const session = getTryOnSession(request);
+  if (!token?.startsWith("hf_") || !session) return errorResponse("Puedes seguir con el ajuste rápido.", 503);
+  if ((await getTryOnQuota(session)).remaining === 0) return errorResponse("Alcanzaste las cinco generaciones disponibles.", 429);
 
   const contentType = request.headers.get("content-type");
   if (!contentType?.startsWith("multipart/form-data")) return errorResponse("Falta la foto.", 400);
@@ -50,9 +99,8 @@ export async function POST(request: Request) {
     return errorResponse("No se pudo leer la foto.", 400);
   }
   const file = form.get("photo");
-  const id = form.get("productId");
-  const product = mockCatalog.find((item) => item.id === id);
-  if (!product || !supportsGenerativeTryOn(product)) return errorResponse("Esta prenda usa el ajuste local.", 400);
+  const products = selectedProducts(form);
+  if (!products) return errorResponse("Elige hasta una prenda de torso y una de piernas.", 400);
   if (!(file instanceof File) || !file.size) return errorResponse("Falta la foto.", 400);
 
   let photo: Buffer;
@@ -63,64 +111,95 @@ export async function POST(request: Request) {
       !metadata.width || !metadata.height || Math.min(metadata.width, metadata.height) < 160) {
       return errorResponse("Usa una foto JPG, PNG o WebP de al menos 160 × 160 px.", 400);
     }
-    photo = await image.autoOrient().resize({ width: 1440, height: 1440, fit: "inside", withoutEnlargement: true })
+    const hasLegs = products.some((product) => tryOnSlot(product) === "legs");
+    // Keep the full frame visible during IDM-VTON's center crop when pants are selected.
+    photo = await image.autoOrient().resize(hasLegs
+      ? { width: 768, height: 1024, fit: "contain", background: "#fff" }
+      : { width: 1440, height: 1440, fit: "inside", withoutEnlargement: true })
       .flatten({ background: "#fff" }).jpeg({ quality: 91 }).toBuffer();
   } catch {
     return errorResponse("No se pudo abrir la foto.", 400);
   }
 
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(120_000)]);
-  let client: Client | undefined;
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(145_000)]);
   try {
-    const asset = await readFile(join(process.cwd(), "public", product.overlay));
-    const garment = await sharp(asset).trim({ background: "#00000000" }).resize({
-      width: 768, height: 1024, fit: "contain", background: "#fff",
-    }).flatten({ background: "#fff" }).png().toBuffer();
+    let person = new File([new Uint8Array(photo)], "foto.jpg", { type: "image/jpeg" });
+    for (const product of products) {
+      signal.throwIfAborted();
+      const asset = await readFile(join(process.cwd(), "public", product.overlay));
+      const png = await sharp(asset).trim({ background: "#00000000" }).resize({
+        width: 768, height: 1024, fit: "contain", background: "#fff",
+      }).flatten({ background: "#fff" }).png().toBuffer();
+      const garment = new File([new Uint8Array(png)], "prenda.png", { type: "image/png" });
+      const output = await generateGarment(person, garment, product, token as `hf_${string}`, signal);
+      if (!output) return errorResponse("Puedes usar el ajuste rápido o volver a intentar.", 502);
+      person = output;
+    }
+    signal.throwIfAborted();
+    if (!await claimTryOnAttempt(session)) return errorResponse("Alcanzaste las cinco generaciones disponibles.", 429);
+    return new Response(person.stream(), {
+      headers: { "Content-Type": person.type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+    });
+  } catch {
+    return errorResponse("Puedes usar el ajuste rápido o volver a intentar.", signal.aborted ? 504 : 502);
+  }
+}
 
-    const connection = Client.connect(spaceId, { token: token as `hf_${string}`, events: ["data", "status"] });
-    const connected = await abortable<Client>(connection.then((ready) => {
+function selectedProducts(form: FormData) {
+  const ids = form.getAll("productId");
+  if (!ids.length || ids.length > 2) return;
+  const selected: Partial<Record<"torso" | "legs", Product>> = {};
+  for (const id of ids) {
+    const product = mockCatalog.find((item) => item.id === id);
+    if (!product || product.archived || !Object.values(product.stock).some((quantity) => quantity > 0)) return;
+    const slot = tryOnSlot(product);
+    if (!slot || slot === "head" || selected[slot]) return;
+    selected[slot] = product;
+  }
+  return [selected.torso, selected.legs].filter((product): product is Product => Boolean(product));
+}
+
+async function generateGarment(person: File, garment: File, product: Product, token: `hf_${string}`, signal: AbortSignal) {
+  const engines = tryOnSlot(product) === "legs" ? [cat, leffa] : [idm, cat, leffa];
+  for (const engine of engines) {
+    signal.throwIfAborted();
+    try {
+      return await runEngine(engine, person, garment, product, token, signal);
+    } catch (cause) {
+      console.warn(`[CREMA VTON] ${engine.id}: ${String(cause).replaceAll(token, "[oculto]").slice(0, 240)}`);
+    }
+  }
+}
+
+async function runEngine(engine: Engine, person: File, garment: File, product: Product, token: `hf_${string}`, parentSignal: AbortSignal) {
+  const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(engine.timeout)]);
+  let client: Client | undefined;
+  let job: ReturnType<Client["submit"]> | undefined;
+  try {
+    const connection = Client.connect(engine.id, { token, events: ["data", "status"] });
+    const connected = await abortable(connection.then((ready) => {
       if (signal.aborted) ready.close();
       return ready;
     }), signal);
     client = connected;
 
-    const job = connected.submit("/tryon", [
-      { background: handle_file(new File([new Uint8Array(photo)], "foto.jpg", { type: "image/jpeg" })), layers: [], composite: null },
-      handle_file(new File([new Uint8Array(garment)], "prenda.png", { type: "image/png" })),
-      `${product.collection}: ${product.name}. ${product.description}`,
-      true,
-      true,
-      25,
-      42,
-    ]);
-
-    try {
-      for (;;) {
-        const { done, value } = await abortable(job.next(), signal);
-        if (done) break;
-        if (value.type === "status" && value.stage === "error") {
-          throw new Error(typeof value.message === "string" ? value.message : "La generación falló.");
-        }
-        if (value.type !== "data") continue;
-        return await getResultImage(value.data, signal);
+    const payload = await abortable(Promise.resolve(engine.payload(person, garment, product)), signal);
+    job = connected.submit(engine.endpoint, payload);
+    for (;;) {
+      const { done, value } = await abortable(job.next(), signal);
+      if (done) throw new Error("El modelo terminó sin entregar una imagen.");
+      if (value.type === "status" && value.stage === "error") {
+        throw new Error(typeof value.message === "string" ? value.message : "La generación falló.");
       }
-      return errorResponse("El modelo terminó sin entregar una imagen.", 502);
-    } finally {
-      if (signal.aborted) void job.cancel().catch(() => {});
+      if (value.type === "data") return await getResultImage(value.data, engine.origin, signal);
     }
-  } catch (cause) {
-    if (signal.aborted) return errorResponse("El modelo tardó demasiado. Puedes reintentar o usar el ajuste local.", 504);
-    const message = cause instanceof Error ? cause.message : "";
-    if (/quota|rate.limit|zero.?gpu|resource exhausted/i.test(message)) {
-      return errorResponse("Hugging Face limitó las generaciones disponibles. Puedes seguir con el ajuste local.", 429);
-    }
-    return errorResponse("Hugging Face no pudo generar la imagen. Puedes seguir con el ajuste local.", 502);
   } finally {
+    if (signal.aborted && job) void job.cancel().catch(() => {});
     client?.close();
   }
 }
 
-async function readBoundedBody(request: Request) {
+async function readBoundedBody(request: Request | Response, maxBytes = maxBodyBytes) {
   if (!request.body) throw new Error("Falta el contenido.");
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -130,7 +209,7 @@ async function readBoundedBody(request: Request) {
       const chunk = await reader.read();
       if (chunk.done) break;
       size += chunk.value.byteLength;
-      if (size > maxBodyBytes) {
+      if (size > maxBytes) {
         void reader.cancel().catch(() => {});
         throw new RangeError("Foto demasiado grande.");
       }
@@ -142,21 +221,22 @@ async function readBoundedBody(request: Request) {
   }
 }
 
-async function getResultImage(data: unknown, signal: AbortSignal) {
+async function getResultImage(data: unknown, origin: string, signal: AbortSignal) {
   const result: unknown = Array.isArray(data) ? data[0] : null;
   if (!result || typeof result !== "object" || !("url" in result) || typeof result.url !== "string") {
-    return errorResponse("El modelo terminó sin entregar una imagen.", 502);
+    throw new Error("El modelo terminó sin entregar una imagen.");
   }
-  const imageUrl = new URL(result.url, space);
-  if (imageUrl.origin !== space || !/^\/(?:gradio_api\/)?file=/.test(imageUrl.pathname)) {
-    return errorResponse("El modelo no entregó un archivo válido.", 502);
+  const imageUrl = new URL(result.url, origin);
+  if (imageUrl.origin !== origin || !/^\/(?:gradio_api\/)?file=/.test(imageUrl.pathname)) {
+    throw new Error("El modelo no entregó un archivo válido.");
   }
   const image = await fetch(imageUrl, { redirect: "error", signal, cache: "no-store" });
   const mime = image.headers.get("Content-Type")?.split(";")[0];
   if (!image.ok || !image.body || !mime || !["image/jpeg", "image/png", "image/webp"].includes(mime)) {
-    return errorResponse("No se pudo descargar el resultado del modelo.", 502);
+    throw new Error("No se pudo descargar el resultado del modelo.");
   }
-  return new Response(image.body, {
-    headers: { "Content-Type": mime, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
-  });
+  const bytes = await readBoundedBody(image, maxOutputBytes);
+  const png = await sharp(bytes, { limitInputPixels: 20_000_000 }).autoOrient().png().toBuffer();
+  signal.throwIfAborted();
+  return new File([new Uint8Array(png)], "resultado.png", { type: "image/png" });
 }
