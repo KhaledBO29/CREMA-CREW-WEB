@@ -1,0 +1,10 @@
+{
+  "git-graph.graph.colours": [
+    "#0085D9",
+    "#D9008F",
+    "#00D90A",
+    "#D98500"
+  ],
+  "git-graph.repository.commits.order": "topo",
+  "git-graph.referenceLabels.alignment": "Branches (aligned to the graph) & Tags (on the right)"
+}
