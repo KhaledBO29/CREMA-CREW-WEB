@@ -5,11 +5,15 @@ import Link from "next/link";
 import { Camera, Instagram, Menu, ShoppingBag, X } from "lucide-react";
 import { MotionConfig } from "framer-motion";
 import { useStore } from "@/store/useStore";
+import { ROOM_STORAGE_KEY, useCrewRoom } from "@/store/useCrewRoom";
 import { CartDrawer } from "./cart-drawer";
+import { CrewNotifications } from "./crew/crew-notifications";
 
 const menu = [
   { href: "/#tienda", label: "Tienda" },
-  { href: "/probador", label: "Probador Virtual", isNew: true },
+  { href: "/probador", label: "Probador Virtual" },
+  { href: "/crema-room", label: "CREMA ROOM", badge: "Club" },
+  { href: "/crew", label: "Crew & Stories", dot: true },
   { href: "/custom", label: "Custom & Dotaciones" },
   { href: "/#archivo", label: "Archivo" },
 ];
@@ -27,11 +31,12 @@ export function BetaShell({ children }: { children: ReactNode }) {
     let alive = true;
     const sync = async () => {
       try {
-        await useStore.persist?.rehydrate();
+        await Promise.all([useStore.persist?.rehydrate(), useCrewRoom.persist?.rehydrate()]);
       } finally {
         if (alive) {
           useStore.getState().expireReservation();
           useStore.getState().markReady();
+          useCrewRoom.getState().storeAwards(useStore.getState().roomAwards);
         }
       }
     };
@@ -39,7 +44,7 @@ export function BetaShell({ children }: { children: ReactNode }) {
     const tick = () => useStore.getState().expireReservation();
     const timer = window.setInterval(tick, 1000);
     const onStorage = (event: StorageEvent) => {
-      if (event.key === "crema-commercial-beta-v1") void sync();
+      if (event.key === "crema-commercial-beta-v1" || event.key === ROOM_STORAGE_KEY) void sync();
     };
     window.addEventListener("storage", onStorage);
     window.addEventListener("focus", tick);
@@ -59,15 +64,16 @@ export function BetaShell({ children }: { children: ReactNode }) {
         <div className="wrap header-inner">
           <Brand />
           <nav className={`site-nav ${menuOpen ? "nav-open" : ""}`} id="menu-crema" aria-label="Navegación principal">
-            {menu.map(({ href, label, isNew }) => (
+            {menu.map(({ href, label, badge, dot }) => (
               <Link key={href} href={href} onClick={() => setMenuOpen(false)}>
-                {label}{isNew && <span className="nav-new">Nuevo</span>}
+                {label}{badge && <span className="nav-new">{badge}</span>}{dot && <span className="crew-nav-dot" aria-hidden="true" />}
               </Link>
             ))}
             <Link className="nav-admin mobile-admin" href="/admin" onClick={() => setMenuOpen(false)}>Demo Admin</Link>
           </nav>
           <div className="header-actions">
             <Link href="/admin" className="nav-admin desktop-admin">Demo Admin</Link>
+            <CrewNotifications />
             <button type="button" className="cart-trigger" aria-label={`Abrir carrito, ${quantity} unidades`} onClick={() => { setMenuOpen(false); setDrawer(true); }}>
               <ShoppingBag size={19} aria-hidden="true" /><span>{quantity}</span>
             </button>

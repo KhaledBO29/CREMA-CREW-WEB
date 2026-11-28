@@ -1,5 +1,5 @@
 import type { FaceLandmarker, NormalizedLandmark, PoseLandmarker } from "@mediapipe/tasks-vision";
-import { clamp, fitLimits, type Fit, type GarmentProfile, type Point } from "@/lib/tryon/fit";
+import { clamp, fitLimits, type Fit, type GarmentProfile, type JointChain, type Point } from "@/lib/tryon/fit";
 
 export type BodyFitStatus = "auto-fitted" | "partial-pose" | "fallback-manual" | "no-subject-detected";
 export type EyeLine = { center: Point; width: number; angle: number };
@@ -41,13 +41,13 @@ export function defaultFit(profile = defaultProfile): Fit {
   const rule = ruleFor(profile);
   return {
     x: 50, y: rule.fallbackY, scale: rule.fallbackWidth, rotation: 0, opacity: rule.opacity,
-    anchor: rule.anchor, stretch: 1, shear: 0, shadow: rule.shadow,
+    anchor: rule.anchor, stretch: profile.artwork?.stretch ?? 1, shear: 0, shadow: rule.shadow,
   };
 }
 
 type Frame = { width: number; height: number };
 type Mark = Point & { z: number };
-type Geometry = { position: Point; width: number; height?: number; angle: number; shear?: number; partial?: boolean; eyes?: EyeLine };
+type Geometry = { position: Point; width: number; height?: number; angle: number; shear?: number; partial?: boolean; eyes?: EyeLine; joints?: [JointChain, JointChain] };
 type Detector = "face" | "pose";
 
 const SDK_VERSION = "1.2.3";
@@ -202,13 +202,13 @@ function fitHead(landmarks: NormalizedLandmark[], frame: Frame, isCap: boolean):
   const browHeight = forehead ? downDistance(forehead, eyes.center, eyes.angle) : faceWidth * .27;
   const chinDepth = chin ? downDistance(eyes.center, chin, eyes.angle) : faceWidth * .60;
   return {
-    position: offset(eyes.center, eyes.angle, yaw * faceWidth * .08, isCap ? -browHeight * .67 : 0),
-    width: faceWidth * (isCap ? 1.26 : 1.16),
+    position: offset(eyes.center, eyes.angle, yaw * faceWidth * .08, isCap ? -browHeight * .82 : 0),
+    width: faceWidth * (isCap ? 1.40 : 1.16),
     height: isCap ? undefined : clamp(chinDepth, faceWidth * .38, faceWidth * .9),
     angle: eyes.angle,
     shear: yaw * .21,
     partial: !cheeks || !forehead || !chin || Math.abs(yaw) > .65,
-    eyes,
+    eyes: { center: eyes.center, width: eyes.width, angle: eyes.angle },
   };
 }
 
@@ -221,6 +221,12 @@ function fitPose(landmarks: NormalizedLandmark[], frame: Frame, profile: Garment
     const result = axis(a, b);
     if (result.width >= frame.width * .035) return result;
   };
+  function joints(indices: [number, number, number], other: [number, number, number]): [JointChain, JointChain] | undefined {
+    const [a, b, c] = indices.map(point);
+    const [d, e, f] = other.map(point);
+    if (!a || !b || !c || !d || !e || !f) return;
+    return a.x < d.x ? [[a, b, c], [d, e, f]] : [[d, e, f], [a, b, c]];
+  }
 
   if (profile.category === "HEADWEAR") {
     const ears = pair(7, 8);
@@ -245,21 +251,24 @@ function fitPose(landmarks: NormalizedLandmark[], frame: Frame, profile: Garment
     return {
       position, width: hips.width * 1.27,
       height: reliableLength ? length : hips.width * (profile.style === "shorts" ? 1.1 : 2.4),
-      angle: hips.angle, shear: hips.yaw * .12, partial: !reliableLength,
+      angle: hips.angle, shear: hips.yaw * .07, partial: !reliableLength,
+      joints: profile.style === "pants" ? joints([23, 25, 27], [24, 26, 28]) : undefined,
     };
   }
 
   const shoulders = pair(11, 12);
   if (!shoulders) return;
   const { center, width, angle, yaw } = shoulders;
-  const position = offset(center, angle, 0, -width * .19);
+  const tailoring = profile.category === "OUTERWEAR" || profile.style === "hoodie";
+  const position = offset(center, angle, 0, -width * (tailoring ? .19 : .16));
   if (profile.style === "neck") return { position, width: width * .52, angle, shear: yaw * .12 };
   const length = hips ? downDistance(position, hips.center, angle) : 0;
   const reliableLength = length > width * .68;
   return {
-    position, width: width * (profile.category === "OUTERWEAR" ? 1.19 : 1.13),
-    height: reliableLength ? length * 1.10 : width * 1.48,
-    angle, shear: yaw * .15, partial: !reliableLength,
+    position, width: width * (tailoring ? 1.21 : 1.10),
+    height: reliableLength ? length * (tailoring ? 1.02 : 1.06) : width * 1.42,
+    angle, shear: yaw * (tailoring ? .045 : .075), partial: !reliableLength,
+    joints: tailoring ? joints([11, 13, 15], [12, 14, 16]) : undefined,
   };
 }
 
@@ -286,19 +295,25 @@ export const bodyFitAI: BodyFitService = {
       const rule = ruleFor(profile);
       const fittedWidth = geometry.width / rule.referenceWidth;
       const fittedHeight = geometry.height === undefined ? undefined : geometry.height / rule.referenceHeight;
-      return {
-        status: geometry.partial ? "partial-pose" : "auto-fitted",
-        eyes: geometry.eyes,
-        fit: {
+      const structured = profile.category === "OUTERWEAR" || profile.style === "hoodie";
+      const fit: Fit = {
           ...base,
           x: Math.round(clamp(100 * geometry.position.x / frame.width, ...fitLimits.x)),
           y: Math.round(clamp(100 * geometry.position.y / frame.height, ...fitLimits.y)),
           scale: Math.round(clamp(100 * fittedWidth / frame.width, ...fitLimits.scale)),
           rotation: Math.round(clamp(geometry.angle * 180 / Math.PI, ...fitLimits.rotation)),
-          stretch: fittedHeight === undefined ? 1 : clamp(fittedHeight / fittedWidth, .55, 2.2),
+          stretch: fittedHeight === undefined ? base.stretch
+            : clamp(fittedHeight / fittedWidth, structured ? .86 : .6, structured ? 1.10 : 1.85),
           shear: geometry.shear ?? 0,
-        },
       };
+      const artwork = profile.artwork?.limbs;
+      if (artwork && geometry.joints) {
+        const normalizePoint = ({ x, y }: Point): Point => ({ x: 100 * x / frame.width, y: 100 * y / frame.height });
+        const normalize = ([a, b, c]: JointChain): JointChain => [normalizePoint(a), normalizePoint(b), normalizePoint(c)];
+        const [left, right] = geometry.joints;
+        fit.limbs = { artwork, target: [normalize(left), normalize(right)], base: { ...fit } };
+      }
+      return { status: geometry.partial ? "partial-pose" : "auto-fitted", fit, eyes: geometry.eyes };
     } catch {
       return { status: "fallback-manual", fit: base };
     }

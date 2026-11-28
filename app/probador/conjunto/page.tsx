@@ -1,14 +1,11 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
-import { TryOnStudio } from "@/components/try-on-studio";
+import { OutfitStudio } from "@/components/outfits/outfit-studio";
 import { isHuggingFaceToken } from "@/lib/tryon/generative";
 import "../probador.css";
+import "./outfits.css";
 
 export const metadata: Metadata = { title: "Armar conjunto" };
 
-export default async function OutfitPage() {
-  await connection();
-  return <TryOnStudio outfit
-    generativeAvailable={Boolean(process.env.TRYON_SESSION_SECRET && isHuggingFaceToken(process.env.HF_TOKEN?.trim()))}
-  />;
+export default function OutfitPage() {
+  return <OutfitStudio generativeAvailable={Boolean(process.env.TRYON_SESSION_SECRET && isHuggingFaceToken(process.env.HF_TOKEN?.trim()))} />;
 }

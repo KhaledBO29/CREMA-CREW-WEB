@@ -11,10 +11,22 @@ export type GarmentProfile = (
     anchor?: Point;
     referenceWidth?: number;
     referenceHeight?: number;
+    stretch?: number;
+    limbs?: LimbArtwork;
   };
 };
 
 export type Point = { x: number; y: number };
+export type JointChain = readonly [Point, Point, Point];
+export type LimbArtwork = {
+  kind: "sleeves" | "legs";
+  chains: readonly [JointChain, JointChain];
+};
+export type LimbFit = {
+  artwork: LimbArtwork;
+  target: readonly [JointChain, JointChain];
+  base: Pick<Fit, "x" | "y" | "scale" | "rotation" | "stretch">;
+};
 
 /** Position and width are percentages of the image. The anchor is relative to the overlay artwork. */
 export type Fit = {
@@ -27,6 +39,7 @@ export type Fit = {
   stretch: number;
   shear: number;
   shadow: number;
+  limbs?: LimbFit;
 };
 
 export type ManualFitKey = "x" | "y" | "scale" | "rotation" | "opacity";

@@ -58,6 +58,7 @@ export function TryOnCamera({ onClose, onPhoto }: { onClose: () => void; onPhoto
         <h2 id="studio-camera-title">Tomar una foto</h2>
         <button type="button" className="icon-button" aria-label="Cerrar cámara" onClick={onClose}><X size={20} /></button>
       </header>
+      <p className="studio-photo-guidance" role="note">Busca buena iluminación, evita el contraluz y mantén nítida la zona que quieres vestir.</p>
       <video ref={video} autoPlay playsInline muted onLoadedData={() => setReady(true)} aria-label="Vista de la cámara" />
       {error && <p role="alert">{error}</p>}
       <button type="button" className="button button-primary" disabled={!ready} onClick={capture}><Camera size={16} /> Tomar foto</button>

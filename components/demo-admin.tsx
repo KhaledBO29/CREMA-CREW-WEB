@@ -11,7 +11,7 @@ const dateFormat = new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeS
 
 export function DemoAdmin() {
   const state = useStore();
-  const products = mockCatalog.map((product) => ({ product, stock: availableStock(state, product) }));
+  const products = mockCatalog.filter((product) => !product.previewOnly).map((product) => ({ product, stock: availableStock(state, product) }));
   const available = products.filter(({ stock }) => stockStatus(stock).tone !== "out").length;
 
   return (
@@ -22,7 +22,7 @@ export function DemoAdmin() {
         <p>Ajusta unidades por talla y revisa las solicitudes de cotización de este navegador.</p>
       </header>
       <div className="admin-stats">
-        <div className="panel"><Package size={20} /><span>Referencias disponibles</span><strong>{available}/{mockCatalog.length}</strong></div>
+        <div className="panel"><Package size={20} /><span>Referencias disponibles</span><strong>{available}/{products.length}</strong></div>
         <div className="panel"><ClipboardList size={20} /><span>Solicitudes guardadas</span><strong>{state.quotes.length}</strong></div>
       </div>
       <div className="admin-grid">

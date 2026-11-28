@@ -13,11 +13,11 @@ export function isHuggingFaceToken(token: string | undefined): token is `hf_${st
 }
 
 export function supportsGenerativeTryOn(product: Product) {
-  return ["UPPER_BODY", "OUTERWEAR", "LOWER_BODY"].includes(product.fit.category);
+  return ["HEADWEAR", "UPPER_BODY", "OUTERWEAR", "LOWER_BODY", "ACCESSORY"].includes(product.fit.category);
 }
 
 export function tryOnSlot(product: Product) {
   if (product.fit.category === "HEADWEAR") return "head";
   if (product.fit.category === "LOWER_BODY") return "legs";
-  if (supportsGenerativeTryOn(product)) return "torso";
+  if (["UPPER_BODY", "OUTERWEAR"].includes(product.fit.category)) return "torso";
 }

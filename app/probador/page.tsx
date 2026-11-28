@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { TryOnStudio } from "@/components/try-on-studio";
 import { isHuggingFaceToken } from "@/lib/tryon/generative";
 import "./probador.css";
+import "./conjunto/outfits.css";
 
 export const metadata: Metadata = { title: "Probador Virtual" };
 

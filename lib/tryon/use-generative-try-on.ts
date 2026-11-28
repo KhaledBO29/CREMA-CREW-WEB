@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { TryOnResult } from "./generative";
 import type { TryOnQuota } from "./quota";
 
-type RequestKey = { photo: HTMLImageElement; productIds: string[]; revision: number };
-type Generation = { key: RequestKey; source?: string; unavailable?: boolean };
+type RequestKey = { photo: HTMLImageElement; productIds: string[]; idsKey: string; revision: number };
+type Generation = { key: RequestKey; source?: string; fallback?: boolean; engine?: string };
 
 export function useTryOnQuota() {
   const [quota, setQuota] = useState<TryOnQuota>();
@@ -15,9 +14,7 @@ export function useTryOnQuota() {
       if (!response.ok) return;
       const current = await response.json() as TryOnQuota;
       if (id === requestId.current) setQuota(current);
-    } catch {
-      // The local preview stays available.
-    }
+    } catch { /* La composición local sigue disponible. */ }
   }, []);
   useEffect(() => {
     void Promise.resolve().then(refreshQuota);
@@ -47,51 +44,61 @@ async function preparePhoto(photo: HTMLImageElement) {
   });
 }
 
-export function useGenerativeTryOn(photo: HTMLImageElement | undefined, idsKey: string, refreshQuota: () => Promise<void>) {
+export function useGenerativeTryOn(
+  photo: HTMLImageElement | undefined, productIds: string[] | undefined, remaining: number, refreshQuota: () => Promise<void>,
+) {
   const [generation, setGeneration] = useState<Generation | null>(null);
   const [revision, setRevision] = useState(0);
-  const key = useMemo(() => photo && idsKey ? { photo, productIds: idsKey.split("|"), revision } : null, [photo, idsKey, revision]);
+  const idsKey = productIds?.join("|") ?? "";
+  const key = useMemo(() => photo && idsKey
+    ? { photo, productIds: idsKey.split("|"), idsKey, revision } : null, [photo, idsKey, revision]);
   const active = generation?.key === key ? generation : null;
+  const remainingRef = useRef(remaining);
+  useEffect(() => { remainingRef.current = remaining; }, [remaining]);
 
   useEffect(() => {
-    if (!key) return;
+    if (!key || remainingRef.current === 0) return;
     const controller = new AbortController();
+    let source: string | undefined;
     let submitted = false;
 
     async function generate(request: RequestKey) {
       const form = new FormData();
       form.set("photo", await preparePhoto(request.photo), "foto.jpg");
-      request.productIds.forEach((id) => form.append("productId", id));
+      request.productIds.forEach((productId) => form.append("productId", productId));
       if (controller.signal.aborted) return;
       submitted = true;
       const response = await fetch("/api/try-on", { method: "POST", body: form, signal: controller.signal });
-      if (controller.signal.aborted) return;
-      if (!response.ok) {
-        setGeneration({ key: request, unavailable: response.status >= 500 });
+      if (!response.ok) throw new Error("Vista no disponible");
+      const contentType = response.headers.get("content-type")?.split(";")[0];
+      if (contentType === "application/json") {
+        const result = await response.json() as { fallback?: boolean; engine?: string };
+        if (result.fallback && !controller.signal.aborted) setGeneration({ key: request, fallback: true, engine: result.engine ?? "Vista previa rápida" });
         return;
       }
-      const output = await response.json() as Partial<TryOnResult>;
-      if (output.isSimulated !== false || !output.engineUsed || typeof output.image !== "string" ||
-        !output.image.startsWith("data:image/png;base64,")) throw new Error();
+      if (!contentType?.startsWith("image/")) throw new Error("Vista no disponible");
+      const output = await response.blob();
       if (controller.signal.aborted) return;
-      setGeneration({ key: request, source: output.image });
+      source = URL.createObjectURL(output);
+      setGeneration({ key: request, source, engine: response.headers.get("X-Crema-Tryon-Engine") ?? "IA VTON" });
     }
 
     void generate(key).catch(() => {
-      if (!controller.signal.aborted) setGeneration({ key, unavailable: true });
+      if (!controller.signal.aborted) setGeneration({ key, fallback: true });
     }).finally(() => {
       if (submitted) void refreshQuota();
     });
     return () => {
       controller.abort();
+      if (source) URL.revokeObjectURL(source);
     };
   }, [key, refreshQuota]);
 
   return {
-    pending: Boolean(key && !active),
+    pending: Boolean(key && !active && remaining > 0),
     source: active?.source,
-    failed: Boolean(active && !active.source),
-    unavailable: Boolean(active?.unavailable),
-    generate: () => setRevision((value) => value + 1),
+    fallback: active?.fallback,
+    engine: active?.engine,
+    retry: () => setRevision((value) => value + 1),
   };
 }
